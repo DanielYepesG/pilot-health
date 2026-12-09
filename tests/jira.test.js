@@ -71,7 +71,7 @@
   test('Jira real 24-dic: conteos y casos raros', () => {
     const r = normalizeJiraRows(splitCsv(FIXTURES['jira_export_2026-12-24.csv']), 'jira_export_2026-12-24.csv');
     assert.equal(r.errors.length, 0, 'errores');
-    assert.equal(r.sessions.length, 49, 'tarjetas de sesión');
+    assert.equal(r.sessions.length, 50, 'tarjetas de sesión');
     assert.equal(r.reports.length, 4, 'informes');
     assert.equal(r.sessions.filter((s) => s.isDuplicate).map((s) => s.key).join(','), 'IMP-148,IMP-149', 'duplicadas');
     assert.equal(r.sessions.find((s) => s.key === 'IMP-110').labels.join(','), 'no-programada,excepcion-conectividad', 'IMP-110');

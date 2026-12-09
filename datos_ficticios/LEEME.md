@@ -19,6 +19,7 @@ Todo en esta carpeta es inventado: personas, sedes, enlaces y respuestas. Sirve 
 - Sesiones con la etiqueta `excepcion-conectividad`.
 - Sesiones creadas después de realizarse (etiqueta `no-programada`).
 - Tabulaciones dentro y fuera de las 24 horas.
+- Una sesión realizada que sigue sin tabular más de 24 horas en el export del 24 (IMP-150).
 - Informes en distintos estados.
 
 Los datos se generaron con `gen.py` (semilla fija), así que se pueden regenerar idénticos.

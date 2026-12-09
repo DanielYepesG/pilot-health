@@ -85,16 +85,21 @@
     assert.equal(classifyReason(''), null, 'vacío');
   });
 
-  test('Tabulación real 24-dic: 28 / 36 = 77,8 % con el desglose acordado', () => {
+  function load24() {
     const name = 'jira_export_2026-12-24.csv';
-    const data = normalizeJiraRows(splitCsv(FIXTURES[name]), name);
+    return normalizeJiraRows(splitCsv(FIXTURES[name]), name);
+  }
+
+  test('Tabulación real 24-dic: 28 / 37 = 75,7 % con el desglose acordado', () => {
+    const data = load24();
     const r = tabulation24h(data.sessions, data.referenceTime);
     const keys = (c) => r.keysByCategory[c].join(',');
     assert.equal(r.compliant, 28, 'cumplidas');
     assert.equal(r.late, 8, 'incumplidas');
-    assert.equal(r.overdue, 0, 'pendientes vencidas');
-    assert.equal(r.denominator, 36, 'denominador');
-    assert.equal(r.rate.toFixed(3), '0.778', 'porcentaje');
+    assert.equal(r.overdue, 1, 'pendientes vencidas');
+    assert.equal(keys(TAB.OVERDUE), 'IMP-150', 'vencida');
+    assert.equal(r.denominator, 37, 'denominador');
+    assert.equal(r.rate.toFixed(3), '0.757', 'porcentaje');
     assert.equal(keys(TAB.LATE), 'IMP-109,IMP-121,IMP-123,IMP-126,IMP-129,IMP-131,IMP-135,IMP-142', 'incumplidas');
     assert.equal(keys(TAB.PENDING), 'IMP-143,IMP-145', 'pendientes en plazo');
     assert.equal(keys(TAB.EXCEPTION), 'IMP-108,IMP-116', 'excepciones');
@@ -104,5 +109,14 @@
     assert.equal(keys(TAB.NOT_REALIZED), 'IMP-146,IMP-147', 'sin realizar');
     assert.equal(r.counts[TAB.INCOMPLETE], 0, 'incompletas');
     assert.equal(r.exceptions.within24h, 0, 'excepciones en 24 h');
+  });
+
+  test('Tabulación real 24-dic: la hora de referencia editada recalcula las vencidas', () => {
+    const data = load24();
+    // IMP-150 was realized on 22/Dec 5:00 PM: exactly 24 h later it is still in time.
+    const r = tabulation24h(data.sessions, new Date(2026, 11, 23, 17, 0));
+    assert.equal(r.keysByCategory[TAB.OVERDUE].length, 0, 'sin vencidas');
+    assert.ok(r.keysByCategory[TAB.PENDING].includes('IMP-150'), 'IMP-150 en plazo');
+    assert.equal(r.rate.toFixed(3), '0.778', '28 / 36');
   });
 })();
