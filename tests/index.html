@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Pilot Health – pruebas</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem; }
+    .ok { color: #1a7f37; }
+    .falla { color: #c62828; }
+  </style>
+</head>
+<body>
+  <h1>Pruebas de Pilot Health</h1>
+  <p id="resumen"></p>
+  <ul id="resultados"></ul>
+
+  <script src="harness.js"></script>
+  <script src="../parse.js"></script>
+  <script src="csv.js"></script>
+  <script src="fixtures.js"></script>
+  <script src="parse.test.js"></script>
+  <script src="jira.test.js"></script>
+  <script>
+    const results = runAll();
+    const list = document.getElementById('resultados');
+    results.forEach((r) => {
+      const li = document.createElement('li');
+      li.className = r.passed ? 'ok' : 'falla';
+      li.textContent = `${r.passed ? 'OK' : 'FALLA'} – ${r.name}${r.passed ? '' : ': ' + r.error}`;
+      list.appendChild(li);
+    });
+    const failed = results.filter((r) => !r.passed).length;
+    document.getElementById('resumen').textContent =
+      `${results.length - failed} de ${results.length} pruebas pasaron.`;
+  </script>
+</body>
+</html>
