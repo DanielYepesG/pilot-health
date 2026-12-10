@@ -7,6 +7,7 @@
   const {
     splitCsv, normalizeJiraRows, toDatetimeLocalValue, parseDatetimeLocalValue,
     tabulation24h, checkReferenceTime, TAB, TABULATION_BASELINE,
+    sessionsByCityStatus, flowEvents, validationMedianHours,
   } = window;
 
   // ---------------------------------------------------------------------------
@@ -41,6 +42,10 @@
     gaugeBaseline: $('gauge-baseline'),
     gaugeLabel: $('gauge-label'),
     breakdown: $('breakdown'),
+    flowWarning: $('flow-warning'),
+    flowEvents: $('flow-events'),
+    validation: $('validation'),
+    cityStatus: $('city-status'),
     issues: $('issues'),
   };
 
@@ -187,6 +192,7 @@
     renderReference();
     renderHero(result);
     renderBreakdown(result);
+    renderFlow(data);
     renderIssues(data);
   }
 
@@ -363,6 +369,157 @@
       el('div', { class: 'group-items' }, group.categories.map((c) => renderCategory(c, result, openKeys))),
     ]));
     ui.breakdown.replaceChildren(...groups);
+  }
+
+  // --- Flow (HU3) -----------------------------------------------------------
+
+  /** columns: [{text, num?}], rows: arrays of cell values; options.rowClass(rowIndex) optional. */
+  function simpleTable(columns, rows, options = {}) {
+    const head = el('tr', {}, columns.map((c) => el('th', { class: c.num ? 'num' : null, text: c.text })));
+    const body = rows.map((cells, i) => el('tr', { class: options.rowClass ? options.rowClass(i) : null },
+      cells.map((value, j) => el('td', {
+        class: [columns[j].num ? 'num' : '', columns[j].key ? 'key' : '', value === 0 && options.mutedZero ? 'zero' : '']
+          .filter(Boolean).join(' ') || null,
+        text: value,
+      }))));
+    return el('div', { class: 'table-wrap' }, el('table', {}, [el('thead', {}, head), el('tbody', {}, body)]));
+  }
+
+  function citiesText(byCity) {
+    const entries = Object.keys(byCity).sort((a, b) => a.localeCompare(b, 'es')).map((c) => `${c} ${byCity[c]}`);
+    return entries.length > 0 ? entries.join(' · ') : 'Ninguna';
+  }
+
+  function flowTile(title, event, note) {
+    const children = [
+      el('div', { class: 'tile-head' }, [
+        el('span', { class: 'tile-count', text: event.total }),
+        el('span', { class: 'tile-label', text: title }),
+      ]),
+      el('p', { class: 'tile-cities', text: citiesText(event.byCity) }),
+    ];
+    if (note) children.push(el('p', { class: 'tile-note', text: note }));
+    if (event.reasons.length > 0) {
+      children.push(el('ul', { class: 'reason-list', 'aria-label': `Motivos de ${title.toLowerCase()}` },
+        event.reasons.map((r) => el('li', {}, [
+          el('span', { text: r.reason }), el('span', { class: 'reason-count', text: r.count }),
+        ]))));
+      children.push(el('details', {}, [
+        el('summary', { text: 'Ver tarjetas' }),
+        simpleTable(
+          [{ text: 'Tarjeta', key: true }, { text: 'Ciudad' }, { text: 'Estado' }, { text: 'Motivo' }],
+          event.items.map((it) => [it.key, it.city, it.status, it.reason || '—']),
+        ),
+      ]));
+    }
+    return el('div', { class: 'tile' }, children);
+  }
+
+  function renderFlow(data) {
+    const events = flowEvents(data.sessions);
+    const validation = validationMedianHours(data.sessions);
+    const byCityStatus = sessionsByCityStatus(data.sessions);
+
+    // Reasons outside the catalog.
+    if (events.unclassified.length > 0) {
+      ui.flowWarning.textContent = `${plural(events.unclassified.length, 'tarjeta tiene', 'tarjetas tienen')} un motivo `
+        + `fuera del catálogo (sin clasificar): ${events.unclassified.map((i) => `${i.key} "${i.reason}"`).join(', ')}.`;
+      ui.flowWarning.hidden = false;
+    } else {
+      ui.flowWarning.hidden = true;
+    }
+
+    const returnedExceptions = events.returned.items.filter((it) => it.isException).map((it) => it.key);
+    ui.flowEvents.replaceChildren(
+      flowTile('Devoluciones', events.returned,
+        returnedExceptions.length > 0
+          ? `${returnedExceptions.join(', ')} también ${returnedExceptions.length === 1 ? 'tiene' : 'tienen'} `
+            + 'excepción de conectividad: en la tabulación cuenta como excepción, no como devuelta.'
+          : null),
+      flowTile('Reprogramaciones', events.rescheduled, 'Incluye las que luego se realizaron.'),
+      flowTile('Cancelaciones', events.cancelled, byCityStatus.duplicates > 0
+        ? `Sin contar ${plural(byCityStatus.duplicates, 'tarjeta duplicada', 'tarjetas duplicadas')}.` : null),
+    );
+
+    renderValidation(validation);
+    renderCityStatus(byCityStatus);
+  }
+
+  function renderValidation(v) {
+    const children = [
+      el('span', { class: 'validation-value', text: v.median === null ? '—' : fmtHours(v.median) }),
+      el('div', {}, [
+        el('span', { class: 'validation-label', text: 'Tiempo de validación (mediana)' }),
+        el('p', {
+          class: 'validation-detail',
+          text: v.median === null
+            ? 'Todavía no hay sesiones validadas que se puedan medir.'
+            : `Hora validación − Hora tabulación · ${plural(v.count, 'sesión validada', 'sesiones validadas')}`,
+        }),
+      ]),
+    ];
+
+    const extra = [];
+    if (v.count > 0) {
+      extra.push(el('details', {}, [
+        el('summary', { text: `Ver ${plural(v.count, 'sesión', 'sesiones')} del cálculo` }),
+        simpleTable(
+          [{ text: 'Tarjeta', key: true }, { text: 'Sede' }, { text: 'Ciudad' }, { text: 'Horas', num: true }],
+          v.items.map((it) => [it.key, it.site || '—', it.city, fmtHours(it.hours)]),
+        ),
+      ]));
+    }
+    if (v.returned.count > 0) {
+      extra.push(el('details', {}, [
+        el('summary', {
+          text: `${plural(v.returned.count, 'devuelta', 'devueltas')} fuera del cálculo: `
+            + 'su Hora tabulación es la re-tabulación y acortaría el tiempo',
+        }),
+        simpleTable(
+          [{ text: 'Tarjeta', key: true }, { text: 'Ciudad' }, { text: 'Motivo' }, { text: 'Horas', num: true }],
+          v.returned.items.map((it) => [it.key, it.city, it.reason || it.status, fmtHours(it.hours)]),
+        ),
+      ]));
+    }
+    if (v.invalid.length > 0) {
+      extra.push(el('div', {
+        class: 'alert alert-warning',
+        text: `Fuera del cálculo por validación anterior a la tabulación: ${v.invalid.map((i) => i.key).join(', ')}.`,
+      }));
+    }
+    if (extra.length > 0) children.push(el('div', { class: 'validation-extra' }, extra));
+    ui.validation.replaceChildren(...children);
+  }
+
+  function renderCityStatus(r) {
+    // Hide statuses with no cards, to keep the table short.
+    const statuses = r.statuses.filter((st) => (r.byStatus[st] || 0) > 0);
+    const columns = [{ text: 'Ciudad' }].concat(statuses.map((st) => ({ text: st, num: true })), [{ text: 'Total', num: true }]);
+    const rows = r.cities.map((city) => [city].concat(statuses.map((st) => r.table[city][st]), [r.byCity[city]]));
+    rows.push(['Total'].concat(statuses.map((st) => r.byStatus[st] || 0), [r.total]));
+
+    const notes = [`${plural(r.total, 'sesión', 'sesiones')}, sin contar duplicadas.`];
+    if (r.unscheduled.total > 0) {
+      notes.push(`Incluye ${plural(r.unscheduled.total, 'no programada', 'no programadas')} `
+        + `(creadas después de realizarse): ${citiesText(r.unscheduled.byCity)}.`);
+    }
+
+    const noteChildren = [notes.join(' ')];
+    if (r.unscheduled.total > 0) {
+      noteChildren.push(el('details', {}, [
+        el('summary', { text: 'Ver no programadas' }),
+        simpleTable(
+          [{ text: 'Tarjeta', key: true }, { text: 'Sede' }, { text: 'Ciudad' }, { text: 'Estado' }],
+          r.unscheduled.items.map((it) => [it.key, it.site || '—', it.city, it.status]),
+        ),
+      ]));
+    }
+
+    ui.cityStatus.replaceChildren(
+      el('h3', { text: 'Sesiones por ciudad y estado' }),
+      simpleTable(columns, rows, { mutedZero: true, rowClass: (i) => (i === rows.length - 1 ? 'total-row' : null) }),
+      el('div', { class: 'city-status-note' }, noteChildren),
+    );
   }
 
   function renderIssues(data) {

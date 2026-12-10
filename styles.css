@@ -286,14 +286,77 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 td.key { font-weight: 600; white-space: nowrap; }
 tr:last-child td { border-bottom: none; }
 
+/* Flow */
+.flow-events {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.tile {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tile-head { display: flex; align-items: baseline; gap: 10px; }
+.tile-count { font-size: 30px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.tile-label { font-weight: 600; }
+.tile-cities { margin: 0; color: var(--muted); font-size: 13px; }
+.tile-note { margin: 0; color: var(--muted); font-size: 12px; }
+.reason-list { list-style: none; margin: 4px 0 0; padding: 0; font-size: 14px; }
+.reason-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  border-top: 1px solid var(--border);
+}
+.reason-list .reason-count { font-weight: 600; font-variant-numeric: tabular-nums; }
+.tile details summary, .validation details summary, .city-status-note details summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+.tile details { margin-top: auto; padding-top: 6px; }
+.tile .table-wrap { margin-top: 8px; }
+
+.validation {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 24px;
+  align-items: start;
+}
+.validation-value { font-size: 30px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.validation-label { font-weight: 600; }
+.validation-detail { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+.validation-extra { grid-column: 1 / -1; display: grid; gap: 6px; margin-top: 8px; }
+
+.city-status { margin-top: 16px; }
+.city-status h3 { margin: 0 0 8px; font-size: 14px; }
+.city-status td.zero { color: var(--border); }
+.city-status tr.total-row td { font-weight: 600; border-top: 2px solid var(--border); }
+.city-status-note { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+
 /* Issues */
 .issues-summary { margin: 6px 0 0; color: var(--muted); }
 .issues details { margin-top: 12px; }
 .issues details summary { cursor: pointer; font-weight: 600; color: var(--accent); }
 .notice-list { margin: 12px 0; padding-left: 20px; color: var(--warn); font-size: 14px; }
 
+@media (max-width: 760px) {
+  .flow-events { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 600px) {
   .card { padding: 16px; }
+  .validation { grid-template-columns: 1fr; }
   .hero-rate { font-size: 48px; }
   .category summary { grid-template-columns: 44px 1fr auto; }
 }
