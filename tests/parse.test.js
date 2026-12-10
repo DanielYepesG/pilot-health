@@ -2,7 +2,33 @@
 (function () {
   'use strict';
 
-  const { parseJiraDate } = typeof require !== 'undefined' ? require('../parse.js') : window;
+  const { parseJiraDate, splitCsv, toDatetimeLocalValue, parseDatetimeLocalValue } =
+    typeof require !== 'undefined' ? require('../parse.js') : window;
+
+  test('splitCsv: comillas, comas, comillas escapadas y saltos dentro de un campo', () => {
+    const rows = splitCsv('﻿a,b,c\r\n"uno, dos","dice ""hola""","línea 1\nlínea 2"\r\n,,\r\n');
+    assert.equal(rows.length, 3, 'filas');
+    assert.equal(rows[0][0], 'a', 'BOM quitado');
+    assert.equal(rows[1][0], 'uno, dos', 'coma dentro de comillas');
+    assert.equal(rows[1][1], 'dice "hola"', 'comillas escapadas');
+    assert.equal(rows[1][2], 'línea 1\nlínea 2', 'salto dentro de comillas');
+    assert.equal(rows[2].length, 3, 'campos vacíos');
+  });
+
+  test('splitCsv: texto vacío y última línea sin salto', () => {
+    assert.equal(splitCsv('').length, 0, 'vacío');
+    assert.equal(splitCsv('a,b\n1,2')[1][1], '2', 'sin salto final');
+  });
+
+  test('Campo de fecha y hora: ida y vuelta en hora local', () => {
+    const date = new Date(2026, 11, 24, 6, 50);
+    assert.equal(toDatetimeLocalValue(date), '2026-12-24T06:50', 'a texto');
+    assert.equal(parseDatetimeLocalValue('2026-12-24T06:50').getTime(), date.getTime(), 'a fecha');
+    assert.equal(parseDatetimeLocalValue('2026-12-24T18:00:00').getHours(), 18, 'con segundos');
+    assert.equal(toDatetimeLocalValue(null), '', 'null');
+    ['', '2026-12-24', '2026-02-31T10:00', '2026-12-24T25:00', 'hola'].forEach((v) =>
+      assert.equal(parseDatetimeLocalValue(v), null, `"${v}"`));
+  });
 
   function expectDate(text, y, mo, d, h, mi, hasTime) {
     const result = parseJiraDate(text);

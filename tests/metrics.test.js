@@ -3,9 +3,8 @@
   'use strict';
 
   const isNode = typeof require !== 'undefined';
-  const { normalizeJiraRows } = isNode ? require('../parse.js') : window;
-  const { tabulation24h, classifyTabulation, classifyReason, TAB } = isNode ? require('../metrics.js') : window;
-  const { splitCsv } = isNode ? require('./csv.js') : window;
+  const { normalizeJiraRows, splitCsv } = isNode ? require('../parse.js') : window;
+  const { tabulation24h, classifyTabulation, classifyReason, checkReferenceTime, TAB } = isNode ? require('../metrics.js') : window;
   const FIXTURES = isNode ? require('./fixtures.js') : window.FIXTURES;
 
   const REALIZED = new Date(2026, 11, 10, 18, 0);
@@ -111,12 +110,39 @@
     assert.equal(r.exceptions.within24h, 0, 'excepciones en 24 h');
   });
 
-  test('Tabulación real 24-dic: la hora de referencia editada recalcula las vencidas', () => {
+  test('Referencia: no puede ser anterior al último Updated', () => {
+    const latest = new Date(2026, 11, 24, 6, 50);
+    assert.equal(checkReferenceTime(new Date(2026, 11, 24, 6, 50), latest).valid, true, 'igual al último Updated');
+    assert.equal(checkReferenceTime(new Date(2026, 11, 24, 18, 0), latest).valid, true, 'posterior');
+    assert.equal(checkReferenceTime(new Date(2026, 11, 24, 6, 49), latest).reason, 'before_latest_update', 'un minuto antes');
+    assert.equal(checkReferenceTime(null, latest).reason, 'invalid', 'vacía');
+    assert.equal(checkReferenceTime(new Date('x'), latest).reason, 'invalid', 'inválida');
+    assert.equal(checkReferenceTime(new Date(2020, 0, 1), null).valid, true, 'sin Updated en el archivo');
+  });
+
+  test('Tabulación real 24-dic: referencia 24-dic 6:00 PM no cambia el desglose', () => {
     const data = load24();
-    // IMP-150 was realized on 22/Dec 5:00 PM: exactly 24 h later it is still in time.
-    const r = tabulation24h(data.sessions, new Date(2026, 11, 23, 17, 0));
-    assert.equal(r.keysByCategory[TAB.OVERDUE].length, 0, 'sin vencidas');
-    assert.ok(r.keysByCategory[TAB.PENDING].includes('IMP-150'), 'IMP-150 en plazo');
-    assert.equal(r.rate.toFixed(3), '0.778', '28 / 36');
+    // IMP-143 (realized 23/Dec 6:30 PM) and IMP-145 (7:30 PM) are still under 24 h at 6:00 PM.
+    const r = tabulation24h(data.sessions, new Date(2026, 11, 24, 18, 0));
+    assert.equal(r.keysByCategory[TAB.OVERDUE].join(','), 'IMP-150', 'vencidas');
+    assert.equal(r.keysByCategory[TAB.PENDING].join(','), 'IMP-143,IMP-145', 'en plazo');
+    assert.equal(r.rate.toFixed(3), '0.757', '28 / 37');
+  });
+
+  test('Tabulación real 24-dic: referencia 24-dic 8:00 PM vence IMP-143 e IMP-145', () => {
+    const data = load24();
+    const r = tabulation24h(data.sessions, new Date(2026, 11, 24, 20, 0));
+    assert.equal(r.keysByCategory[TAB.OVERDUE].join(','), 'IMP-143,IMP-145,IMP-150', 'vencidas');
+    assert.equal(r.keysByCategory[TAB.PENDING].length, 0, 'en plazo');
+    assert.equal(r.denominator, 39, 'denominador');
+    assert.equal(r.rate.toFixed(3), '0.718', '28 / 39');
+  });
+
+  test('Tabulación: cada tarjeta clasificada trae sede y estado', () => {
+    const item = load24().sessions.find((s) => s.key === 'IMP-150');
+    const r = classifyTabulation(item, new Date(2026, 11, 24, 6, 50));
+    assert.equal(r.site, 'Estación Norte', 'sede');
+    assert.equal(r.status, 'Realizada', 'estado');
+    assert.equal(r.hours.toFixed(1), '37.8', 'horas sin tabular');
   });
 })();

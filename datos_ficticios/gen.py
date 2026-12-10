@@ -45,8 +45,9 @@ for s in random.sample([x for x in sess if x['fate']=='ok'],2):
     k+=1; d=dict(s); d['key']=f'IMP-{k}'; d['labels']=['duplicada']; d['dup']=True; d['created']=s['created']+dt.timedelta(minutes=20); sess.append(d)
 # overdue: realized on 22/Dec, still not tabulated in the 24/Dec export (> 24 h).
 # Fixed values, no random calls, so every other row stays identical.
+# Created on 21/Dec 10:00 AM, after the 21/Dec checkpoint, so the 14, 17 and 21 exports do not change.
 k+=1; st=T(2026,12,22,14,0)
-sess.append(dict(key=f'IMP-{k}',name='Cliente Transporte',city='Chile',parent='IMP-7',site='Estación Norte',start=st,created=T(2026,12,20,11,0),
+sess.append(dict(key=f'IMP-{k}',name='Cliente Transporte',city='Chile',parent='IMP-7',site='Estación Norte',start=st,created=T(2026,12,21,10,0),
                  assignee='Facilitador Chile 1',labels=[],motivo='',link=f'https://drive.google.com/drive/folders/FICTICIO_{k}',dup=False,no_hour=False,
                  fate='ok',realizada=st+dt.timedelta(hours=3),tab=T(2026,12,28,10,0),corr=None,val=T(2026,12,29,10,0)))
 def snapshot(cp):

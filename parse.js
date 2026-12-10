@@ -47,6 +47,44 @@
   const LABELS_COLUMN = 'Labels';
 
   // ---------------------------------------------------------------------------
+  // CSV
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Splits CSV text into rows of cells. Handles quoted fields (with commas,
+   * escaped quotes "" and line breaks inside), CRLF/LF and a leading BOM.
+   * @param {string} text
+   * @returns {string[][]}
+   */
+  function splitCsv(text) {
+    const source = String(text || '').replace(/^﻿/, '');
+    const rows = [];
+    let row = [];
+    let field = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < source.length; i++) {
+      const ch = source[i];
+      if (inQuotes) {
+        if (ch === '"' && source[i + 1] === '"') { field += '"'; i++; }
+        else if (ch === '"') inQuotes = false;
+        else field += ch;
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ',') {
+        row.push(field); field = '';
+      } else if (ch === '\n' || ch === '\r') {
+        if (ch === '\r' && source[i + 1] === '\n') i++;
+        row.push(field); rows.push(row); row = []; field = '';
+      } else {
+        field += ch;
+      }
+    }
+    if (field !== '' || row.length > 0) { row.push(field); rows.push(row); }
+    return rows;
+  }
+
+  // ---------------------------------------------------------------------------
   // Dates
   // ---------------------------------------------------------------------------
 
@@ -92,6 +130,25 @@
     if (date.getMonth() !== month || date.getDate() !== day) return null;
 
     return { date, hasTime };
+  }
+
+  /** Date -> value for <input type="datetime-local">, e.g. "2026-12-24T06:50" (local time). */
+  function toDatetimeLocalValue(date) {
+    if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+      + `T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+
+  /** Value of <input type="datetime-local"> -> local Date, or null if blank or invalid. */
+  function parseDatetimeLocalValue(value) {
+    const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/);
+    if (!match) return null;
+    const [y, mo, d, h, mi] = match.slice(1).map(Number);
+    const date = new Date(y, mo - 1, d, h, mi);
+    const sameParts = date.getFullYear() === y && date.getMonth() === mo - 1 && date.getDate() === d
+      && date.getHours() === h && date.getMinutes() === mi;
+    return sameParts ? date : null;
   }
 
   // ---------------------------------------------------------------------------
@@ -275,7 +332,10 @@
     SESSION_STATUSES,
     REPORT_STATUSES,
     NO_CITY,
+    splitCsv,
     parseJiraDate,
+    toDatetimeLocalValue,
+    parseDatetimeLocalValue,
     normalizeJiraRows,
     exportDateFromFileName,
     siteFromSummary,

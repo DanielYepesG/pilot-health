@@ -73,7 +73,9 @@
    * @returns {{key: string, category: string, hours: number|null}}
    */
   function classifyTabulation(session, referenceTime) {
-    const result = (category, hours = null) => ({ key: session.key, city: session.city, category, hours });
+    const result = (category, hours = null) => ({
+      key: session.key, site: session.site || '', city: session.city, status: session.status, category, hours,
+    });
     const labels = session.labels || [];
     const incomplete = session.incompleteTimes || [];
 
@@ -138,8 +140,30 @@
     };
   }
 
+  // ---------------------------------------------------------------------------
+  // Reference time (decision 8)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * The export cannot happen before the last update it contains, so the reference
+   * time may not be earlier than the latest "Updated" of the file.
+   * @param {Date|null} candidate
+   * @param {Date|null} latestUpdated
+   * @returns {{valid: boolean, reason: null|'invalid'|'before_latest_update'}}
+   */
+  function checkReferenceTime(candidate, latestUpdated) {
+    if (!(candidate instanceof Date) || Number.isNaN(candidate.getTime())) {
+      return { valid: false, reason: 'invalid' };
+    }
+    if (latestUpdated instanceof Date && candidate.getTime() < latestUpdated.getTime()) {
+      return { valid: false, reason: 'before_latest_update' };
+    }
+    return { valid: true, reason: null };
+  }
+
   const api = {
     TABULATION_BASELINE,
+    checkReferenceTime,
     TABULATION_LIMIT_HOURS,
     REASON_CATALOG,
     TAB,

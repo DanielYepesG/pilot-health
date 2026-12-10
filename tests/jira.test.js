@@ -3,8 +3,7 @@
   'use strict';
 
   const isNode = typeof require !== 'undefined';
-  const { normalizeJiraRows } = isNode ? require('../parse.js') : window;
-  const { splitCsv } = isNode ? require('./csv.js') : window;
+  const { normalizeJiraRows, splitCsv } = isNode ? require('../parse.js') : window;
   const FIXTURES = isNode ? require('./fixtures.js') : window.FIXTURES;
 
   const HEADER = '﻿Summary,Issue key,Issue id,Issue Type,Status,Assignee,Reporter,Created,Updated,Parent,'

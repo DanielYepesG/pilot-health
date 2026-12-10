@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pilot Health</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div>
+          <h1>Pilot Health</h1>
+          <p class="subtitle">Seguimiento del piloto de Jira</p>
+        </div>
+      </div>
+      <p class="privacy">
+        Los archivos se procesan en tu navegador y no se envían a ningún lado.
+        Horas en hora de Colombia.
+      </p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="card upload" aria-labelledby="upload-title">
+      <div class="dropzone" id="dropzone">
+        <h2 id="upload-title" class="dropzone-title">Sube el export de Jira</h2>
+        <p class="dropzone-hint">Arrastra el archivo CSV aquí o elígelo desde tu computador.</p>
+        <button type="button" class="btn" id="choose-file">Elegir archivo CSV</button>
+        <input type="file" id="file-input" accept=".csv,text/csv" class="visually-hidden" tabindex="-1">
+      </div>
+      <div id="file-summary" class="file-summary" hidden></div>
+      <div id="load-error" class="alert alert-error" role="alert" hidden></div>
+    </section>
+
+    <div id="results" hidden>
+      <section class="card reference" aria-labelledby="reference-label">
+        <div class="reference-row">
+          <label id="reference-label" for="reference-input">Hora de referencia del export</label>
+          <div class="reference-controls">
+            <input type="datetime-local" id="reference-input" step="60">
+            <button type="button" class="btn btn-secondary" id="reference-reset">Restablecer</button>
+            <span id="reference-badge" class="badge" hidden>Editada</span>
+          </div>
+        </div>
+        <p id="reference-help" class="help"></p>
+        <div id="reference-warning" class="alert alert-warning" role="alert" hidden></div>
+      </section>
+
+      <section class="card hero" aria-labelledby="hero-title">
+        <h2 id="hero-title" class="eyebrow">Tabulación en 24 h</h2>
+        <div class="hero-main">
+          <span id="hero-rate" class="hero-rate"></span>
+          <span id="hero-status" class="status-pill"></span>
+        </div>
+        <p id="hero-detail" class="hero-detail"></p>
+        <div class="gauge" aria-hidden="true">
+          <div id="gauge-fill" class="gauge-fill"></div>
+          <div id="gauge-baseline" class="gauge-baseline"><span id="gauge-label"></span></div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="breakdown-title">
+        <h2 id="breakdown-title" class="section-title">Desglose</h2>
+        <p class="section-note">Haz clic en una categoría para ver sus tarjetas.</p>
+        <div id="breakdown" class="breakdown"></div>
+      </section>
+
+      <section class="card issues" aria-labelledby="issues-title">
+        <h2 id="issues-title" class="section-title">Problemas de datos</h2>
+        <div id="issues"></div>
+      </section>
+    </div>
+  </main>
+
+  <script src="parse.js"></script>
+  <script src="metrics.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
