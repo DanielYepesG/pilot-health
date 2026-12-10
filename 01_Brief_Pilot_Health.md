@@ -63,7 +63,9 @@ Como líder, quiero comparar el seguimiento actual con el anterior y ver alertas
 5. **Sesiones devueltas** (En corrección o con motivo de devolución): se excluyen del porcentaje de 24 h y se muestran aparte, porque su Hora tabulación refleja la corrección y no la primera entrega. El tiempo de corrección queda fuera de la v1; para la v2 se agregarán en Jira "Hora primera tabulación" (solo se llena si está vacía) y "Hora corrección".
 6. **Duplicadas:** se identifican solo por la etiqueta `duplicada`. Un aviso por coincidencia de Parent, sede y fecha-hora se agrega solo como advertencia, sin excluir nada, y es lo primero que se recorta.
 7. **SUS:** la alerta usa el día más reciente cargado; la tabla muestra los dos días si existen.
-8. **Hora de referencia del export:** la app propone el `Updated` más reciente del archivo, pero la muestra en un campo visible y editable. Si el export está desactualizado o se exportó tarde, el líder la corrige y las pendientes en plazo o vencidas se recalculan.
+8. **Hora de referencia del export:** la app propone el `Updated` más reciente del archivo, pero la muestra en un campo visible y editable. Si el export está desactualizado o se exportó tarde, el líder la corrige y las pendientes en plazo o vencidas se recalculan. No puede ser anterior al último Updated del archivo: si lo es, la app avisa y no recalcula.
+9. **Mediana del tiempo de validación** (10 de diciembre de 2026): excluye las sesiones devueltas (estado En corrección o motivo de devolución), que se muestran aparte con su conteo, porque su Hora tabulación es la re-tabulación y acortaría el tiempo. Las excepciones de conectividad sí entran: retrasan la tabulación en campo, no la validación.
+10. **Sesión devuelta con excepción de conectividad** (10 de diciembre de 2026): cuenta como devuelta en el flujo y como excepción en la tabulación en 24 h; la pantalla lo explica.
 
 ## Fuera del alcance (versión 1)
 - Conexión directa con la API de Jira.
