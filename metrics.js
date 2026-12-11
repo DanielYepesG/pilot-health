@@ -397,7 +397,69 @@
     };
   }
 
+  // ---------------------------------------------------------------------------
+  // Alerts (HU5): a metric crosses its threshold
+  // ---------------------------------------------------------------------------
+
+  const ALERT_METRICS = ['tabulation', 'sus', 'whatsapp'];
+  const DEFAULT_THRESHOLDS = {
+    tabulation: TABULATION_BASELINE, // alert below 84 %
+    sus: SUS_THRESHOLD,              // alert below 70, per role, latest day (decision 7)
+    whatsapp: WHATSAPP_GOAL_MAX,     // alert above 6 messages, latest week
+  };
+
+  /**
+   * Builds the alerts of a follow-up. Boundaries do not alert: 84 %, 70 and 6 are fine.
+   * @param {{tabulation?: object|null, sus?: object|null, whatsapp?: object|null}} input
+   *   results of tabulation24h, susByRole and whatsappTrend; missing ones are skipped
+   * @param {{tabulation?: number, sus?: number, whatsapp?: number}} [thresholds]
+   * @returns {{alerts: object[], evaluated: string[], notEvaluated: string[]}}
+   *   alerts in order tabulation, sus (one per role), whatsapp
+   */
+  function buildAlerts(input, thresholds) {
+    const limits = Object.assign({}, DEFAULT_THRESHOLDS, thresholds);
+    const { tabulation, sus, whatsapp } = input || {};
+    const alerts = [];
+    const evaluated = [];
+
+    if (tabulation && tabulation.rate !== null && tabulation.rate !== undefined) {
+      evaluated.push('tabulation');
+      if (tabulation.rate < limits.tabulation) {
+        alerts.push({
+          metric: 'tabulation', value: tabulation.rate, threshold: limits.tabulation,
+          compliant: tabulation.compliant, denominator: tabulation.denominator,
+        });
+      }
+    }
+
+    if (sus && sus.latestDay !== null && sus.latestDay !== undefined) {
+      evaluated.push('sus');
+      sus.roles.forEach((role) => {
+        const entry = sus.byRole[role][sus.latestDay];
+        if (entry.count > 0 && entry.average < limits.sus) {
+          alerts.push({
+            metric: 'sus', day: sus.latestDay, role, value: entry.average, count: entry.count, threshold: limits.sus,
+          });
+        }
+      });
+    }
+
+    if (whatsapp && whatsapp.latest) {
+      evaluated.push('whatsapp');
+      const week = whatsapp.latest;
+      if (week.messages > limits.whatsapp) {
+        alerts.push({
+          metric: 'whatsapp', weekKey: week.weekKey, weekStart: week.weekStart, value: week.messages,
+          threshold: limits.whatsapp,
+        });
+      }
+    }
+
+    return { alerts, evaluated, notEvaluated: ALERT_METRICS.filter((m) => !evaluated.includes(m)) };
+  }
+
   const api = {
+    buildAlerts,
     SUS_THRESHOLD,
     WHATSAPP_BASELINE,
     WHATSAPP_GOAL_MIN,

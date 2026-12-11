@@ -9,7 +9,7 @@
     tabulation24h, checkReferenceTime, TAB, TABULATION_BASELINE,
     sessionsByCityStatus, flowEvents, validationMedianHours,
     detectFileKind, parseSusRows, parseHoursRows, parseWhatsappRows,
-    susByRole, hoursByRoleWeek, compareRoles, whatsappTrend, SUS_THRESHOLD,
+    susByRole, hoursByRoleWeek, compareRoles, whatsappTrend, SUS_THRESHOLD, WHATSAPP_GOAL_MAX, buildAlerts,
   } = window;
 
   // The four kinds of file the app understands, in display order.
@@ -41,6 +41,7 @@
     fileSummary: $('file-summary'),
     loadError: $('load-error'),
     results: $('results'),
+    alerts: $('alerts'),
     jiraResults: $('jira-results'),
     adoption: $('adoption'),
     roleWarning: $('role-warning'),
@@ -83,6 +84,10 @@
   const fmtHours = (h) => `${oneDecimal.format(h)} h`;
   const fmtPoints = (p) => `${p < 0 ? '−' : '+'}${oneDecimal.format(Math.abs(p))} pts`;
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const fmtOne = (n) => (n === null || n === undefined ? '—' : oneDecimal.format(n));
+  const fmtSigned = (n, format) => `${n < 0 ? '−' : n > 0 ? '+' : ''}${format(Math.abs(n))}`;
+  const shortDateFormat = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short' });
+  const fmtWeek = (date) => `Semana del ${shortDateFormat.format(date)}`;
 
   // ---------------------------------------------------------------------------
   // DOM helper: builds elements with text only (no innerHTML).
@@ -253,16 +258,67 @@
     if (!loaded) return;
 
     const { data } = state;
+    const tabulation = data ? tabulation24h(data.sessions, state.reference) : null;
+    const adoption = adoptionMetrics();
+    renderAlerts(buildAlerts({ tabulation, sus: adoption.sus, whatsapp: adoption.whatsapp }));
+
     ui.jiraResults.hidden = !data;
     if (data) {
-      const result = tabulation24h(data.sessions, state.reference);
       renderReference();
-      renderHero(result);
-      renderBreakdown(result);
+      renderHero(tabulation);
+      renderBreakdown(tabulation);
       renderFlow(data);
       renderIssues(data);
     }
-    renderAdoption();
+    renderAdoption(adoption);
+  }
+
+  // --- Alerts (HU5) ---------------------------------------------------------
+
+  const METRIC_NAMES = { tabulation: 'Tabulación en 24 h', sus: 'Usabilidad (SUS)', whatsapp: 'Mensajes de WhatsApp' };
+  const ALERT_TARGETS = { tabulation: 'hero-title', sus: 'sus', whatsapp: 'whatsapp' };
+
+  function alertText(alert) {
+    if (alert.metric === 'tabulation') {
+      return `${fmtPercent(alert.value)} (${alert.compliant} de ${alert.denominator}), `
+        + `por debajo de la línea base del ${Math.round(alert.threshold * 100)} %.`;
+    }
+    if (alert.metric === 'sus') {
+      const who = alert.count > 1 ? ` (promedio de ${alert.count} personas)` : '';
+      return `${alert.role}: ${fmtOne(alert.value)} el día ${alert.day}${who}, por debajo de ${alert.threshold}.`;
+    }
+    return `${plural(alert.value, 'mensaje', 'mensajes')} en la ${fmtWeek(alert.weekStart).toLowerCase()}, `
+      + `por encima de la meta (máximo ${alert.threshold}).`;
+  }
+
+  function notEvaluatedText(metric) {
+    if (metric === 'tabulation') {
+      return state.data ? 'tabulación (sin sesiones medibles en el export)' : 'tabulación (falta el export de Jira)';
+    }
+    if (metric === 'sus') return 'SUS (falta la encuesta)';
+    return 'mensajes de WhatsApp (falta el conteo)';
+  }
+
+  function renderAlerts({ alerts, notEvaluated }) {
+    const children = [];
+    if (alerts.length > 0) {
+      children.push(el('h2', { class: 'alerts-title', text: plural(alerts.length, 'alerta', 'alertas') }));
+      children.push(el('ul', { class: 'alert-list' }, alerts.map((a) => el('li', {}, [
+        el('span', { class: 'alert-metric', text: METRIC_NAMES[a.metric] }),
+        el('span', { class: 'alert-text', text: alertText(a) }),
+        el('a', { class: 'alert-link', href: `#${ALERT_TARGETS[a.metric]}`, text: 'Ver' }),
+      ]))));
+    } else {
+      children.push(el('h2', { class: 'alerts-title', text: 'Sin alertas' }));
+      children.push(el('p', { class: 'alerts-ok', text: 'Ninguna métrica revisada cruza su umbral: '
+        + `tabulación bajo ${Math.round(TABULATION_BASELINE * 100)} %, SUS bajo ${SUS_THRESHOLD} `
+        + `o más de ${WHATSAPP_GOAL_MAX} mensajes por semana.` }));
+    }
+    if (notEvaluated.length > 0) {
+      children.push(el('p', { class: 'alerts-missing', text: `Sin revisar: ${notEvaluated.map(notEvaluatedText).join('; ')}.` }));
+    }
+    ui.alerts.className = `card alerts ${alerts.length > 0 ? 'has-alerts' : 'no-alerts'}`;
+    ui.alerts.replaceChildren(...children);
   }
 
   function fileDetail(kind) {
@@ -626,10 +682,6 @@
 
   // --- Adoption by role (HU4) ----------------------------------------------
 
-  const fmtOne = (n) => (n === null || n === undefined ? '—' : oneDecimal.format(n));
-  const fmtSigned = (n, format) => `${n < 0 ? '−' : n > 0 ? '+' : ''}${format(Math.abs(n))}`;
-  const shortDateFormat = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short' });
-  const fmtWeek = (date) => `Semana del ${shortDateFormat.format(date)}`;
 
   /** Rows of a complementary file that could not be used, folded under a summary. */
   function fileIssues(parsed) {
@@ -765,9 +817,8 @@
     };
   }
 
-  function renderAdoption() {
+  function renderAdoption(metrics) {
     const { files } = state;
-    const metrics = adoptionMetrics();
     ui.adoption.hidden = !(files.sus || files.hours || files.whatsapp);
     ui.sus.hidden = !files.sus;
     ui.whatsapp.hidden = !files.whatsapp;

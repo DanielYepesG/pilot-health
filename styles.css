@@ -357,6 +357,29 @@ tr:last-child td { border-bottom: none; }
 .city-status tr.total-row td { font-weight: 600; border-top: 2px solid var(--border); }
 .city-status-note { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
 
+/* Alerts banner */
+.alerts { border-left: 4px solid var(--ok); }
+.alerts.has-alerts { border-left-color: var(--bad); }
+.alerts-title { margin: 0 0 6px; font-size: 17px; }
+.alerts.has-alerts .alerts-title { color: var(--bad); }
+.alerts.no-alerts .alerts-title { color: var(--ok); }
+.alert-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.alert-list li {
+  display: grid;
+  grid-template-columns: 170px 1fr auto;
+  gap: 12px;
+  align-items: baseline;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--bad-soft);
+  font-size: 14px;
+}
+.alert-metric { font-weight: 600; color: var(--bad); }
+.alert-link { color: var(--accent); font-weight: 600; text-decoration: none; }
+.alert-link:hover { text-decoration: underline; }
+.alerts-ok { margin: 0; color: var(--muted); font-size: 14px; }
+.alerts-missing { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+
 /* Adoption by role */
 .adoption-block { margin-top: 20px; }
 .adoption #sus { margin-top: 0; }
@@ -382,6 +405,8 @@ tr:last-child td { border-bottom: none; }
 @media (max-width: 600px) {
   .card { padding: 16px; }
   .file-summary li { grid-template-columns: 1fr; gap: 0; }
+  .alert-list li { grid-template-columns: 1fr auto; }
+  .alert-metric { grid-column: 1 / -1; }
   .validation { grid-template-columns: 1fr; }
   .hero-rate { font-size: 48px; }
   .category summary { grid-template-columns: 44px 1fr auto; }
