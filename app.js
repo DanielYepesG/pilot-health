@@ -8,17 +8,28 @@
     splitCsv, normalizeJiraRows, toDatetimeLocalValue, parseDatetimeLocalValue,
     tabulation24h, checkReferenceTime, TAB, TABULATION_BASELINE,
     sessionsByCityStatus, flowEvents, validationMedianHours,
+    detectFileKind, parseSusRows, parseHoursRows, parseWhatsappRows,
+    susByRole, hoursByRoleWeek, compareRoles, whatsappTrend, SUS_THRESHOLD,
   } = window;
+
+  // The four kinds of file the app understands, in display order.
+  const FILE_KINDS = [
+    { kind: 'jira', label: 'Export de Jira' },
+    { kind: 'sus', label: 'Encuesta SUS', parse: parseSusRows },
+    { kind: 'whatsapp', label: 'Mensajes de WhatsApp', parse: parseWhatsappRows },
+    { kind: 'hours', label: 'Horas de mantenimiento', parse: parseHoursRows },
+  ];
 
   // ---------------------------------------------------------------------------
   // State (in memory only)
   // ---------------------------------------------------------------------------
 
   const state = {
-    data: null,            // result of normalizeJiraRows
+    data: null,            // Jira export: result of normalizeJiraRows
     latestUpdated: null,   // latest "Updated" in the file: proposed reference and lower bound
     reference: null,       // reference time used by every calculation
-    extraFilesIgnored: 0,
+    files: { sus: null, whatsapp: null, hours: null }, // complementary files: {fileName, parsed}
+    loadNotes: [],         // notes about the last load (e.g. several Jira exports at once)
   };
 
   const $ = (id) => document.getElementById(id);
@@ -30,6 +41,12 @@
     fileSummary: $('file-summary'),
     loadError: $('load-error'),
     results: $('results'),
+    jiraResults: $('jira-results'),
+    adoption: $('adoption'),
+    roleWarning: $('role-warning'),
+    sus: $('sus'),
+    whatsapp: $('whatsapp'),
+    hours: $('hours'),
     referenceInput: $('reference-input'),
     referenceReset: $('reference-reset'),
     referenceBadge: $('reference-badge'),
@@ -90,53 +107,96 @@
   // Loading
   // ---------------------------------------------------------------------------
 
+  function readFileText(file) {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve({ name: file.name, text: String(reader.result) });
+      reader.onerror = () => resolve({ name: file.name, error: `No se pudo leer "${file.name}".` });
+      reader.readAsText(file, 'utf-8');
+    });
+  }
+
   function handleFiles(fileList) {
     const files = Array.from(fileList || []);
     if (files.length === 0) return;
-    state.extraFilesIgnored = files.length - 1;
-    const file = files[0];
-
-    const reader = new FileReader();
-    reader.onload = () => loadText(String(reader.result), file.name);
-    reader.onerror = () => showLoadError(`No se pudo leer "${file.name}".`);
-    reader.readAsText(file, 'utf-8');
+    Promise.all(files.map(readFileText)).then(loadTexts);
   }
 
-  function loadText(text, fileName) {
-    let data;
-    try {
-      data = normalizeJiraRows(splitCsv(text), fileName);
-    } catch (err) {
-      showLoadError(`No se pudo procesar "${fileName}": ${err.message}`);
-      return;
-    }
-    if (data.errors.length > 0) {
-      showLoadError(`"${fileName}": ${data.errors.join(' ')}`);
-      return;
+  /**
+   * Reads every file, recognizes its kind by its headers and keeps it in memory.
+   * A new file replaces the previous one of the same kind; the others stay loaded.
+   * @param {{name: string, text?: string, error?: string}[]} entries
+   */
+  function loadTexts(entries) {
+    const errors = [];
+    const jiraExports = [];
+
+    entries.forEach(({ name, text, error }) => {
+      if (error) { errors.push(error); return; }
+      try {
+        const rows = splitCsv(text).filter((row) => row.some((cell) => String(cell).trim() !== ''));
+        if (rows.length === 0) { errors.push(`"${name}": el archivo está vacío.`); return; }
+
+        const kind = detectFileKind(rows[0]);
+        if (!kind) {
+          errors.push(`"${name}": no se reconoce el archivo. Se esperan el export de Jira, la encuesta SUS `
+            + '(dia, persona, rol, q1 a q10), las horas (semana_inicio, rol, horas) '
+            + 'o los mensajes de WhatsApp (semana_inicio, mensajes_seguimiento).');
+          return;
+        }
+        if (kind === 'jira') {
+          const data = normalizeJiraRows(rows, name);
+          if (data.errors.length > 0) errors.push(`"${name}": ${data.errors.join(' ')}`);
+          else jiraExports.push(data);
+          return;
+        }
+        const parsed = FILE_KINDS.find((k) => k.kind === kind).parse(rows);
+        if (parsed.errors.length > 0) errors.push(`"${name}": ${parsed.errors.join(' ')}`);
+        else if (parsed.records.length === 0) errors.push(`"${name}": no tiene filas que se puedan usar.`);
+        else state.files[kind] = { fileName: name, parsed };
+      } catch (err) {
+        errors.push(`No se pudo procesar "${name}": ${err.message}`);
+      }
+    });
+
+    state.loadNotes = [];
+    if (jiraExports.length > 0) {
+      // Several exports at once: use the most recent one (comparison comes in a later step).
+      const when = (d) => (d.exportDate || d.referenceTime || new Date(0)).getTime();
+      jiraExports.sort((a, b) => when(a) - when(b));
+      const latest = jiraExports[jiraExports.length - 1];
+      if (jiraExports.length > 1) {
+        state.loadNotes.push(`Subiste ${jiraExports.length} exports de Jira: por ahora se usa uno, el más reciente `
+          + `(${latest.fileName}).`);
+      }
+      setJiraExport(latest);
     }
 
-    state.data = data;
-    state.latestUpdated = data.referenceTime;
-    state.reference = data.referenceTime;
-
-    ui.loadError.hidden = true;
-    ui.results.hidden = false;
-    ui.upload.classList.add('is-loaded');
-    ui.chooseFile.textContent = 'Cambiar archivo';
-    ui.referenceInput.value = toDatetimeLocalValue(state.reference);
-    ui.referenceInput.min = toDatetimeLocalValue(state.latestUpdated);
-    hideReferenceWarning();
+    showLoadErrors(errors);
     render();
   }
 
-  function showLoadError(message) {
-    state.data = null;
-    ui.loadError.textContent = message;
+  function setJiraExport(data) {
+    state.data = data;
+    state.latestUpdated = data.referenceTime;
+    state.reference = data.referenceTime;
+    ui.referenceInput.value = toDatetimeLocalValue(state.reference);
+    ui.referenceInput.min = toDatetimeLocalValue(state.latestUpdated);
+    hideReferenceWarning();
+  }
+
+  function showLoadErrors(errors) {
+    if (errors.length === 0) {
+      ui.loadError.hidden = true;
+      return;
+    }
+    ui.loadError.replaceChildren(errors.length === 1 ? errors[0]
+      : el('ul', { class: 'error-list' }, errors.map((e) => el('li', { text: e }))));
     ui.loadError.hidden = false;
-    ui.results.hidden = true;
-    ui.fileSummary.hidden = true;
-    ui.upload.classList.remove('is-loaded');
-    ui.chooseFile.textContent = 'Elegir archivo CSV';
+  }
+
+  function hasAnyFile() {
+    return Boolean(state.data) || Object.values(state.files).some(Boolean);
   }
 
   // ---------------------------------------------------------------------------
@@ -185,31 +245,65 @@
   // ---------------------------------------------------------------------------
 
   function render() {
+    const loaded = hasAnyFile();
+    ui.results.hidden = !loaded;
+    ui.upload.classList.toggle('is-loaded', loaded);
+    ui.chooseFile.textContent = loaded ? 'Agregar o cambiar archivos' : 'Elegir archivos CSV';
+    renderFileSummary();
+    if (!loaded) return;
+
     const { data } = state;
-    if (!data) return;
-    const result = tabulation24h(data.sessions, state.reference);
-    renderFileSummary(data);
-    renderReference();
-    renderHero(result);
-    renderBreakdown(result);
-    renderFlow(data);
-    renderIssues(data);
+    ui.jiraResults.hidden = !data;
+    if (data) {
+      const result = tabulation24h(data.sessions, state.reference);
+      renderReference();
+      renderHero(result);
+      renderBreakdown(result);
+      renderFlow(data);
+      renderIssues(data);
+    }
+    renderAdoption();
   }
 
-  function renderFileSummary(data) {
-    const parts = [
-      el('span', { class: 'file-name', text: data.fileName }),
-      el('span', {}, data.exportDate ? ['Export del ', el('strong', { text: fmtDate(data.exportDate) })]
-        : 'El nombre no trae la fecha del export'),
-      el('span', {}, [
-        el('strong', { text: plural(data.sessions.length, 'sesión', 'sesiones') }), ' · ',
-        el('strong', { text: plural(data.reports.length, 'informe', 'informes') }),
-      ]),
-    ];
-    if (state.extraFilesIgnored > 0) {
-      parts.push(el('span', { text: 'Por ahora se carga un archivo a la vez: se usó el primero.' }));
+  function fileDetail(kind) {
+    if (kind === 'jira') {
+      const data = state.data;
+      return [
+        data.exportDate ? `Export del ${fmtDate(data.exportDate)}` : 'Sin fecha en el nombre',
+        plural(data.sessions.length, 'sesión', 'sesiones'),
+        plural(data.reports.length, 'informe', 'informes'),
+      ].join(' · ');
     }
-    ui.fileSummary.replaceChildren(...parts);
+    const { records, issues } = state.files[kind].parsed;
+    const parts = [];
+    if (kind === 'sus') {
+      const days = Array.from(new Set(records.map((r) => r.day))).sort((a, b) => a - b);
+      parts.push(plural(records.length, 'respuesta', 'respuestas'), `día${days.length > 1 ? 's' : ''} ${days.join(' y ')}`);
+    } else if (kind === 'whatsapp') {
+      parts.push(plural(records.length, 'semana', 'semanas'));
+    } else {
+      parts.push(plural(records.length, 'fila', 'filas'), plural(new Set(records.map((r) => r.weekKey)).size, 'semana', 'semanas'));
+    }
+    if (issues.length > 0) parts.push(plural(issues.length, 'fila sin usar', 'filas sin usar'));
+    return parts.join(' · ');
+  }
+
+  function renderFileSummary() {
+    if (!hasAnyFile()) {
+      ui.fileSummary.hidden = true;
+      return;
+    }
+    const items = FILE_KINDS.map(({ kind, label }) => {
+      const file = kind === 'jira' ? state.data : state.files[kind];
+      return el('li', { class: file ? 'is-loaded' : 'is-missing' }, [
+        el('span', { class: 'file-kind', text: label }),
+        file
+          ? el('span', {}, [el('span', { class: 'file-name', text: file.fileName }), el('span', { text: fileDetail(kind) })])
+          : el('span', { class: 'file-missing', text: 'Sin cargar' }),
+      ]);
+    });
+    state.loadNotes.forEach((note) => items.push(el('li', { class: 'file-note', text: note })));
+    ui.fileSummary.replaceChildren(...items);
     ui.fileSummary.hidden = false;
   }
 
@@ -373,15 +467,23 @@
 
   // --- Flow (HU3) -----------------------------------------------------------
 
-  /** columns: [{text, num?}], rows: arrays of cell values; options.rowClass(rowIndex) optional. */
+  /**
+   * columns: [{text, num?, key?}]; rows: arrays of cells. A cell is a value, a DOM node or {text, class}.
+   * options.rowClass(rowIndex) and options.mutedZero are optional.
+   */
   function simpleTable(columns, rows, options = {}) {
     const head = el('tr', {}, columns.map((c) => el('th', { class: c.num ? 'num' : null, text: c.text })));
     const body = rows.map((cells, i) => el('tr', { class: options.rowClass ? options.rowClass(i) : null },
-      cells.map((value, j) => el('td', {
-        class: [columns[j].num ? 'num' : '', columns[j].key ? 'key' : '', value === 0 && options.mutedZero ? 'zero' : '']
-          .filter(Boolean).join(' ') || null,
-        text: value,
-      }))));
+      cells.map((raw, j) => {
+        const isNode = raw instanceof Node;
+        const cell = !isNode && raw !== null && typeof raw === 'object' ? raw : { text: raw };
+        return el('td', {
+          class: [columns[j].num ? 'num' : '', columns[j].key ? 'key' : '',
+            cell.text === 0 && options.mutedZero ? 'zero' : '', cell.class || '']
+            .filter(Boolean).join(' ') || null,
+          text: isNode ? null : cell.text,
+        }, isNode ? raw : null);
+      })));
     return el('div', { class: 'table-wrap' }, el('table', {}, [el('thead', {}, head), el('tbody', {}, body)]));
   }
 
@@ -520,6 +622,160 @@
       simpleTable(columns, rows, { mutedZero: true, rowClass: (i) => (i === rows.length - 1 ? 'total-row' : null) }),
       el('div', { class: 'city-status-note' }, noteChildren),
     );
+  }
+
+  // --- Adoption by role (HU4) ----------------------------------------------
+
+  const fmtOne = (n) => (n === null || n === undefined ? '—' : oneDecimal.format(n));
+  const fmtSigned = (n, format) => `${n < 0 ? '−' : n > 0 ? '+' : ''}${format(Math.abs(n))}`;
+  const shortDateFormat = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short' });
+  const fmtWeek = (date) => `Semana del ${shortDateFormat.format(date)}`;
+
+  /** Rows of a complementary file that could not be used, folded under a summary. */
+  function fileIssues(parsed) {
+    if (parsed.issues.length === 0) return null;
+    return el('details', { class: 'file-issues' }, [
+      el('summary', { text: `${plural(parsed.issues.length, 'fila no se usó', 'filas no se usaron')}: ver motivo` }),
+      simpleTable([{ text: 'Fila', num: true }, { text: 'Motivo' }], parsed.issues.map((i) => [i.row, i.reason])),
+    ]);
+  }
+
+  function blockHead(title, note) {
+    return [el('h3', { text: title }), el('p', { class: 'block-note', text: note })];
+  }
+
+  function renderSus(file, sus) {
+    const { days, latestDay, roles, byRole, overall } = sus;
+    const previousDay = days.length > 1 ? days[days.length - 2] : null;
+    const scoreCell = (entry) => ({
+      text: entry && entry.count > 0 ? fmtOne(entry.average) : '—',
+      class: entry && entry.below ? 'is-below' : null,
+    });
+    const changeCell = (entry, prev) => (entry && prev && entry.count > 0 && prev.count > 0
+      ? fmtSigned(entry.average - prev.average, fmtOne) : '—');
+
+    const columns = [{ text: 'Rol' }, { text: 'Personas', num: true }]
+      .concat(days.map((d) => ({ text: `Día ${d}`, num: true })))
+      .concat(previousDay !== null ? [{ text: 'Cambio', num: true }] : []);
+    const row = (label, people, entries) => [label, people]
+      .concat(days.map((d) => scoreCell(entries[d])))
+      .concat(previousDay !== null ? [changeCell(entries[latestDay], entries[previousDay])] : []);
+    const rows = roles.map((role) => row(role, byRole[role][latestDay].count, byRole[role]));
+    const overallEntries = {};
+    days.forEach((d) => { overallEntries[d] = Object.assign({ below: false }, overall[d]); });
+    rows.push(row('Todas las personas', overall[latestDay].count, overallEntries));
+
+    const byPerson = {};
+    sus.people.forEach((p) => {
+      const id = `${p.person}|${p.role}`;
+      byPerson[id] = byPerson[id] || { person: p.person, role: p.role, scores: {} };
+      byPerson[id].scores[p.day] = p.score;
+    });
+    const personRows = Object.values(byPerson).map((p) => [p.person, p.role].concat(days.map((d) => {
+      const score = p.scores[d];
+      return score === undefined ? '—' : { text: fmtOne(score), class: score < SUS_THRESHOLD ? 'is-below' : null };
+    })));
+
+    ui.sus.replaceChildren(...[
+      ...blockHead('Usabilidad (SUS)', `Puntaje de 0 a 100 por persona y promedio por rol. En rojo, por debajo de ${SUS_THRESHOLD}. `
+        + `La alerta usa el día ${latestDay}, el más reciente.`),
+      simpleTable(columns, rows, { rowClass: (i) => (i === rows.length - 1 ? 'total-row' : null) }),
+      el('details', {}, [
+        el('summary', { text: `Ver puntaje por persona (${plural(Object.keys(byPerson).length, 'persona', 'personas')})` }),
+        simpleTable([{ text: 'Persona' }, { text: 'Rol' }].concat(days.map((d) => ({ text: `Día ${d}`, num: true }))), personRows),
+      ]),
+      fileIssues(file.parsed),
+    ].filter(Boolean));
+    ui.sus.hidden = false;
+  }
+
+  const WHATSAPP_STATUS = {
+    above_goal: { text: 'Sobre la meta', tone: 'is-below' },
+    in_goal: { text: 'En la meta', tone: 'is-ok' },
+    below_goal: { text: 'Bajo la meta', tone: 'is-ok' },
+  };
+
+  function renderWhatsapp(file, trend) {
+    const rows = trend.weeks.map((w) => [
+      fmtWeek(w.weekStart),
+      w.messages,
+      fmtSigned(w.vsBaseline, String),
+      el('span', { class: `status-pill small ${WHATSAPP_STATUS[w.status].tone}`, text: WHATSAPP_STATUS[w.status].text }),
+      w.note || '—',
+    ]);
+    const table = simpleTable(
+      [{ text: 'Semana' }, { text: 'Mensajes', num: true }, { text: 'Frente a la línea base', num: true },
+        { text: 'Estado' }, { text: 'Nota' }],
+      rows,
+    );
+
+    ui.whatsapp.replaceChildren(...[
+      ...blockHead('Mensajes de seguimiento por WhatsApp',
+        `Por semana, frente a la línea base de ${trend.baseline} y la meta de ${trend.goalMin} a ${trend.goalMax}. `
+        + `La alerta usa la semana más reciente.`),
+      table,
+      fileIssues(file.parsed),
+    ].filter(Boolean));
+    ui.whatsapp.hidden = false;
+  }
+
+  function renderHours(file, hours) {
+    const columns = [{ text: 'Rol' }]
+      .concat(hours.weeks.map((w) => ({ text: `Sem. ${shortDateFormat.format(parseIsoWeek(w))}`, num: true })), [{ text: 'Total', num: true }]);
+    const rows = hours.roles.map((role) => [role]
+      .concat(hours.weeks.map((w) => fmtOne(hours.table[role][w])), [fmtOne(hours.totalByRole[role])]));
+    const grandTotal = hours.weeks.reduce((acc, w) => acc + hours.totalByWeek[w], 0);
+    rows.push(['Total'].concat(hours.weeks.map((w) => fmtOne(hours.totalByWeek[w])), [fmtOne(grandTotal)]));
+
+    ui.hours.replaceChildren(...[
+      ...blockHead('Horas de mantenimiento', 'Horas reportadas por rol y semana.'),
+      simpleTable(columns, rows, { rowClass: (i) => (i === rows.length - 1 ? 'total-row' : null) }),
+      fileIssues(file.parsed),
+    ].filter(Boolean));
+    ui.hours.hidden = false;
+  }
+
+  /** "2026-12-14" -> local Date (week keys come from parse.js already validated). */
+  function parseIsoWeek(key) {
+    const [y, m, d] = key.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }
+
+  function renderRoleWarning(sus, hours) {
+    const diff = sus && hours ? compareRoles(sus.roles, hours.roles) : null;
+    if (!diff || (diff.onlyInSus.length === 0 && diff.onlyInHours.length === 0)) {
+      ui.roleWarning.hidden = true;
+      return;
+    }
+    const quote = (list) => list.map((r) => `«${r}»`).join(', ');
+    const parts = [];
+    if (diff.onlyInSus.length > 0) parts.push(`${quote(diff.onlyInSus)} solo aparece en la encuesta SUS`);
+    if (diff.onlyInHours.length > 0) parts.push(`${quote(diff.onlyInHours)} solo aparece en las horas de mantenimiento`);
+    ui.roleWarning.textContent = `Los roles no cruzan entre archivos: ${parts.join('; ')}. Cada tabla se muestra por su cuenta.`;
+    ui.roleWarning.hidden = false;
+  }
+
+  /** Metrics from the complementary files; null for files not loaded. */
+  function adoptionMetrics() {
+    const { sus, hours, whatsapp } = state.files;
+    return {
+      sus: sus ? susByRole(sus.parsed.records) : null,
+      hours: hours ? hoursByRoleWeek(hours.parsed.records) : null,
+      whatsapp: whatsapp ? whatsappTrend(whatsapp.parsed.records) : null,
+    };
+  }
+
+  function renderAdoption() {
+    const { files } = state;
+    const metrics = adoptionMetrics();
+    ui.adoption.hidden = !(files.sus || files.hours || files.whatsapp);
+    ui.sus.hidden = !files.sus;
+    ui.whatsapp.hidden = !files.whatsapp;
+    ui.hours.hidden = !files.hours;
+    if (files.sus) renderSus(files.sus, metrics.sus);
+    if (files.whatsapp) renderWhatsapp(files.whatsapp, metrics.whatsapp);
+    if (files.hours) renderHours(files.hours, metrics.hours);
+    renderRoleWarning(metrics.sus, metrics.hours);
   }
 
   function renderIssues(data) {

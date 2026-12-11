@@ -276,7 +276,137 @@
     return { valid: true, reason: null };
   }
 
+  // ---------------------------------------------------------------------------
+  // Adoption by role (HU4): SUS, maintenance hours, WhatsApp
+  // ---------------------------------------------------------------------------
+
+  const SUS_THRESHOLD = 70;
+  const WHATSAPP_BASELINE = 14;
+  const WHATSAPP_GOAL_MIN = 5;
+  const WHATSAPP_GOAL_MAX = 6;
+
+  function average(values) {
+    return values.length === 0 ? null : values.reduce((a, b) => a + b, 0) / values.length;
+  }
+
+  /** Keeps the first-seen order of the values, without repeats. */
+  function uniqueInOrder(values) {
+    return values.filter((v, i) => values.indexOf(v) === i);
+  }
+
+  /**
+   * Standard SUS score (0-100): odd items answer - 1, even items 5 - answer, sum x 2.5.
+   * @param {number[]} answers ten answers from 1 to 5, q1 first
+   * @returns {number|null} null when there are not exactly ten integer answers from 1 to 5
+   */
+  function susScore(answers) {
+    if (!Array.isArray(answers) || answers.length !== 10) return null;
+    if (!answers.every((a) => Number.isInteger(a) && a >= 1 && a <= 5)) return null;
+    const sum = answers.reduce((acc, a, i) => acc + (i % 2 === 0 ? a - 1 : 5 - a), 0);
+    return sum * 2.5;
+  }
+
+  /**
+   * SUS per person and average per role and day. The alert uses the latest day (decision 7).
+   * @param {{day: number, person: string, role: string, answers: number[]}[]} responses
+   */
+  function susByRole(responses) {
+    const people = responses
+      .map((r) => ({ day: r.day, person: r.person, role: r.role, score: susScore(r.answers) }))
+      .filter((p) => p.score !== null);
+    const days = uniqueInOrder(people.map((p) => p.day)).sort((a, b) => a - b);
+    const roles = uniqueInOrder(people.map((p) => p.role));
+    const latestDay = days.length > 0 ? days[days.length - 1] : null;
+
+    const byRole = {};
+    roles.forEach((role) => {
+      byRole[role] = {};
+      days.forEach((day) => {
+        const scores = people.filter((p) => p.role === role && p.day === day).map((p) => p.score);
+        const avg = average(scores);
+        byRole[role][day] = { average: avg, count: scores.length, below: avg !== null && avg < SUS_THRESHOLD };
+      });
+    });
+
+    const overall = {};
+    days.forEach((day) => {
+      const scores = people.filter((p) => p.day === day).map((p) => p.score);
+      overall[day] = { average: average(scores), count: scores.length };
+    });
+
+    const belowOnLatest = latestDay === null ? [] : roles
+      .filter((role) => byRole[role][latestDay].below)
+      .map((role) => ({ role, average: byRole[role][latestDay].average, count: byRole[role][latestDay].count }));
+
+    return { threshold: SUS_THRESHOLD, days, latestDay, roles, byRole, overall, people, belowOnLatest };
+  }
+
+  /**
+   * Maintenance hours per role and week, with totals. Repeated role-week rows are added up.
+   * @param {{weekKey: string, role: string, hours: number}[]} entries
+   */
+  function hoursByRoleWeek(entries) {
+    const weeks = uniqueInOrder(entries.map((e) => e.weekKey)).sort();
+    const roles = uniqueInOrder(entries.map((e) => e.role));
+    const table = {};
+    const totalByRole = {};
+    const totalByWeek = {};
+    roles.forEach((role) => {
+      table[role] = {};
+      weeks.forEach((w) => { table[role][w] = null; });
+      totalByRole[role] = 0;
+    });
+    weeks.forEach((w) => { totalByWeek[w] = 0; });
+    entries.forEach((e) => {
+      table[e.role][e.weekKey] = (table[e.role][e.weekKey] || 0) + e.hours;
+      totalByRole[e.role] += e.hours;
+      totalByWeek[e.weekKey] += e.hours;
+    });
+    return { weeks, roles, table, totalByRole, totalByWeek };
+  }
+
+  /** Roles present in one file and not in the other. */
+  function compareRoles(susRoles, hourRoles) {
+    return {
+      onlyInSus: susRoles.filter((r) => !hourRoles.includes(r)),
+      onlyInHours: hourRoles.filter((r) => !susRoles.includes(r)),
+    };
+  }
+
+  /**
+   * WhatsApp follow-up messages per week against the baseline (14) and the goal (5-6).
+   * status: "above_goal" (> 6, alert), "in_goal" (5-6), "below_goal" (< 5, better than the goal).
+   * @param {{weekKey: string, messages: number, note: string}[]} weeks sorted by week
+   */
+  function whatsappTrend(weeks) {
+    const statusOf = (n) => {
+      if (n > WHATSAPP_GOAL_MAX) return 'above_goal';
+      if (n >= WHATSAPP_GOAL_MIN) return 'in_goal';
+      return 'below_goal';
+    };
+    const rows = weeks.map((w) => Object.assign({}, w, {
+      vsBaseline: w.messages - WHATSAPP_BASELINE,
+      status: statusOf(w.messages),
+    }));
+    return {
+      baseline: WHATSAPP_BASELINE,
+      goalMin: WHATSAPP_GOAL_MIN,
+      goalMax: WHATSAPP_GOAL_MAX,
+      weeks: rows,
+      latest: rows.length > 0 ? rows[rows.length - 1] : null,
+    };
+  }
+
   const api = {
+    SUS_THRESHOLD,
+    WHATSAPP_BASELINE,
+    WHATSAPP_GOAL_MIN,
+    WHATSAPP_GOAL_MAX,
+    susScore,
+    susByRole,
+    hoursByRoleWeek,
+    compareRoles,
+    whatsappTrend,
     TABULATION_BASELINE,
     checkReferenceTime,
     TABULATION_LIMIT_HOURS,

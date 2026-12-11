@@ -120,15 +120,27 @@ main.wrap { padding-bottom: 48px; }
 .upload.is-loaded .dropzone-title, .upload.is-loaded .dropzone-hint { display: none; }
 
 .file-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 24px;
-  margin-top: 14px;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  margin: 14px 0 0;
+  padding: 0;
   font-size: 14px;
 }
-.file-summary .file-name { font-weight: 600; word-break: break-all; }
-.file-summary span { color: var(--muted); }
-.file-summary strong { color: var(--text); font-weight: 600; }
+.file-summary li {
+  display: grid;
+  grid-template-columns: 190px 1fr;
+  gap: 12px;
+  align-items: baseline;
+}
+.file-summary li > span:last-child { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); }
+.file-summary .file-kind { font-weight: 600; }
+.file-summary li.is-loaded .file-kind::before { content: "✓ "; color: var(--ok); }
+.file-summary li.is-missing .file-kind { color: var(--muted); font-weight: 500; }
+.file-summary .file-name { color: var(--text); word-break: break-all; }
+.file-summary .file-missing { font-style: italic; }
+.file-summary li.file-note { display: block; color: var(--warn); }
+.error-list { margin: 0; padding-left: 18px; }
 
 /* Alerts */
 .alert {
@@ -196,6 +208,7 @@ main.wrap { padding-bottom: 48px; }
 .status-pill.is-ok { color: var(--ok); background: var(--ok-soft); }
 .status-pill.is-below { color: var(--bad); background: var(--bad-soft); }
 .status-pill.is-empty { color: var(--muted); background: var(--bg); }
+.status-pill.small { font-size: 12px; padding: 2px 10px; white-space: nowrap; }
 .hero-detail { margin: 6px 0 22px; color: var(--muted); }
 
 .gauge {
@@ -344,6 +357,18 @@ tr:last-child td { border-bottom: none; }
 .city-status tr.total-row td { font-weight: 600; border-top: 2px solid var(--border); }
 .city-status-note { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
 
+/* Adoption by role */
+.adoption-block { margin-top: 20px; }
+.adoption #sus { margin-top: 0; }
+.adoption-block h3 { margin: 0; font-size: 15px; }
+.block-note { margin: 2px 0 8px; color: var(--muted); font-size: 13px; }
+.adoption-block td.is-below { color: var(--bad); font-weight: 700; background: var(--bad-soft); }
+.adoption-block tr.total-row td { font-weight: 600; border-top: 2px solid var(--border); }
+.adoption-block details { margin-top: 8px; }
+.adoption-block details summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--accent); }
+.adoption #role-warning { margin: 0 0 16px; }
+.file-issues summary { color: var(--warn) !important; }
+
 /* Issues */
 .issues-summary { margin: 6px 0 0; color: var(--muted); }
 .issues details { margin-top: 12px; }
@@ -356,6 +381,7 @@ tr:last-child td { border-bottom: none; }
 
 @media (max-width: 600px) {
   .card { padding: 16px; }
+  .file-summary li { grid-template-columns: 1fr; gap: 0; }
   .validation { grid-template-columns: 1fr; }
   .hero-rate { font-size: 48px; }
   .category summary { grid-template-columns: 44px 1fr auto; }

@@ -327,8 +327,139 @@
     return result;
   }
 
+  // ---------------------------------------------------------------------------
+  // Complementary files: SUS survey, maintenance hours, WhatsApp follow-up
+  // ---------------------------------------------------------------------------
+
+  const SUS_ITEMS = ['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7', 'q8', 'q9', 'q10'];
+  const SUS_COLUMNS = ['dia', 'persona', 'rol'].concat(SUS_ITEMS);
+  const HOURS_COLUMNS = ['semana_inicio', 'rol', 'horas'];
+  const WHATSAPP_COLUMNS = ['semana_inicio', 'mensajes_seguimiento'];
+
+  /** Header names of the complementary files are compared trimmed and lowercased. */
+  function simpleHeaders(headerRow) {
+    return (headerRow || []).map((h) => cleanHeader(h).toLowerCase());
+  }
+
+  /**
+   * Which file is it? Decided by its headers, not by its name.
+   * @param {string[]} headerRow first row of the CSV
+   * @returns {'jira'|'sus'|'hours'|'whatsapp'|null}
+   */
+  function detectFileKind(headerRow) {
+    const raw = (headerRow || []).map(cleanHeader);
+    if (findColumn(raw, COLUMNS.key) >= 0 && findColumn(raw, COLUMNS.type) >= 0) return 'jira';
+    const headers = simpleHeaders(headerRow);
+    const hasAll = (names) => names.every((n) => headers.includes(n));
+    if (hasAll(SUS_COLUMNS)) return 'sus';
+    if (hasAll(WHATSAPP_COLUMNS)) return 'whatsapp';
+    if (hasAll(HOURS_COLUMNS)) return 'hours';
+    return null;
+  }
+
+  /** "6.5" or "6,5" -> 6.5; blank or not a number -> null. */
+  function parseDecimal(text) {
+    const value = String(text === undefined || text === null ? '' : text).trim().replace(',', '.');
+    if (!/^-?\d+(\.\d+)?$/.test(value)) return null;
+    return Number(value);
+  }
+
+  /** "2026-12-14" -> local Date at midnight, or null. */
+  function parseIsoDate(text) {
+    const match = String(text || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return null;
+    const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    return date.getDate() === Number(match[3]) && date.getMonth() === Number(match[2]) - 1 ? date : null;
+  }
+
+  /**
+   * Shared skeleton for the complementary files: checks columns, walks the rows and
+   * lets `readRow` return a record or a problem (string). Never throws on bad data.
+   * @returns {{records: object[], issues: {row: number, reason: string}[], errors: string[]}}
+   */
+  function readSimpleCsv(rows, required, readRow) {
+    const result = { records: [], issues: [], errors: [] };
+    if (!Array.isArray(rows) || rows.length === 0) {
+      result.errors.push('El archivo está vacío.');
+      return result;
+    }
+    const headers = simpleHeaders(rows[0]);
+    const missing = required.filter((name) => !headers.includes(name));
+    if (missing.length > 0) {
+      result.errors.push(`Faltan las columnas ${missing.join(', ')}.`);
+      return result;
+    }
+    const cellOf = (row) => (name) => String(row[headers.indexOf(name)] || '').trim();
+
+    for (let i = 1; i < rows.length; i++) {
+      const row = rows[i];
+      if (!Array.isArray(row) || isBlankRow(row)) continue;
+      const outcome = readRow(cellOf(row));
+      if (typeof outcome === 'string') result.issues.push({ row: i + 1, reason: outcome });
+      else result.records.push(outcome);
+    }
+    return result;
+  }
+
+  /**
+   * SUS survey: one row per person and day, answers q1..q10 from 1 to 5.
+   * Rows with a missing or invalid answer are reported and left out.
+   * @returns {{records: {day: number, person: string, role: string, answers: number[]}[], issues: object[], errors: string[]}}
+   */
+  function parseSusRows(rows) {
+    return readSimpleCsv(rows, SUS_COLUMNS, (cell) => {
+      const day = parseDecimal(cell('dia'));
+      if (day === null || !Number.isInteger(day)) return `Día ilegible: "${cell('dia')}".`;
+      if (!cell('rol')) return 'Fila sin rol.';
+      const answers = SUS_ITEMS.map((q) => parseDecimal(cell(q)));
+      const bad = SUS_ITEMS.filter((q, i) => ![1, 2, 3, 4, 5].includes(answers[i]));
+      if (bad.length > 0) {
+        return `${cell('persona') || 'Sin nombre'}: respuesta vacía o fuera de 1–5 en ${bad.join(', ')}. No se usa.`;
+      }
+      return { day, person: cell('persona'), role: cell('rol'), answers };
+    });
+  }
+
+  /**
+   * Maintenance hours: one row per role and week. Accepts decimal point or comma.
+   * @returns {{records: {weekStart: Date, weekKey: string, role: string, hours: number}[], issues: object[], errors: string[]}}
+   */
+  function parseHoursRows(rows) {
+    return readSimpleCsv(rows, HOURS_COLUMNS, (cell) => {
+      const weekStart = parseIsoDate(cell('semana_inicio'));
+      if (!weekStart) return `Semana ilegible: "${cell('semana_inicio')}" (se espera AAAA-MM-DD).`;
+      if (!cell('rol')) return 'Fila sin rol.';
+      const hours = parseDecimal(cell('horas'));
+      if (hours === null || hours < 0) return `Horas ilegibles: "${cell('horas')}".`;
+      return { weekStart, weekKey: cell('semana_inicio'), role: cell('rol'), hours };
+    });
+  }
+
+  /**
+   * WhatsApp follow-up messages per week, sorted by week.
+   * @returns {{records: {weekStart: Date, weekKey: string, messages: number, note: string}[], issues: object[], errors: string[]}}
+   */
+  function parseWhatsappRows(rows) {
+    const result = readSimpleCsv(rows, WHATSAPP_COLUMNS, (cell) => {
+      const weekStart = parseIsoDate(cell('semana_inicio'));
+      if (!weekStart) return `Semana ilegible: "${cell('semana_inicio')}" (se espera AAAA-MM-DD).`;
+      const messages = parseDecimal(cell('mensajes_seguimiento'));
+      if (messages === null || messages < 0 || !Number.isInteger(messages)) {
+        return `Mensajes ilegibles: "${cell('mensajes_seguimiento')}".`;
+      }
+      return { weekStart, weekKey: cell('semana_inicio'), messages, note: cell('nota') };
+    });
+    result.records.sort((a, b) => a.weekStart - b.weekStart);
+    return result;
+  }
+
   const api = {
     PARENT_TO_CITY,
+    detectFileKind,
+    parseDecimal,
+    parseSusRows,
+    parseHoursRows,
+    parseWhatsappRows,
     SESSION_STATUSES,
     REPORT_STATUSES,
     NO_CITY,

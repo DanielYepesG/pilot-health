@@ -26,60 +26,72 @@
   <main class="wrap">
     <section class="card upload" aria-labelledby="upload-title">
       <div class="dropzone" id="dropzone">
-        <h2 id="upload-title" class="dropzone-title">Sube el export de Jira</h2>
-        <p class="dropzone-hint">Arrastra el archivo CSV aquí o elígelo desde tu computador.</p>
-        <button type="button" class="btn" id="choose-file">Elegir archivo CSV</button>
-        <input type="file" id="file-input" accept=".csv,text/csv" class="visually-hidden" tabindex="-1">
+        <h2 id="upload-title" class="dropzone-title">Sube los archivos del seguimiento</h2>
+        <p class="dropzone-hint">El export de Jira y, si los tienes, la encuesta SUS, las horas de mantenimiento y el conteo de WhatsApp.
+          Arrástralos aquí o elígelos; puedes subir varios a la vez.</p>
+        <button type="button" class="btn" id="choose-file">Elegir archivos CSV</button>
+        <input type="file" id="file-input" accept=".csv,text/csv" multiple class="visually-hidden" tabindex="-1">
       </div>
-      <div id="file-summary" class="file-summary" hidden></div>
+      <ul id="file-summary" class="file-summary" hidden></ul>
       <div id="load-error" class="alert alert-error" role="alert" hidden></div>
     </section>
 
     <div id="results" hidden>
-      <section class="card reference" aria-labelledby="reference-label">
-        <div class="reference-row">
-          <label id="reference-label" for="reference-input">Hora de referencia del export</label>
-          <div class="reference-controls">
-            <input type="datetime-local" id="reference-input" step="60">
-            <button type="button" class="btn btn-secondary" id="reference-reset">Restablecer</button>
-            <span id="reference-badge" class="badge" hidden>Editada</span>
+      <div id="jira-results" hidden>
+        <section class="card reference" aria-labelledby="reference-label">
+          <div class="reference-row">
+            <label id="reference-label" for="reference-input">Hora de referencia del export</label>
+            <div class="reference-controls">
+              <input type="datetime-local" id="reference-input" step="60">
+              <button type="button" class="btn btn-secondary" id="reference-reset">Restablecer</button>
+              <span id="reference-badge" class="badge" hidden>Editada</span>
+            </div>
           </div>
-        </div>
-        <p id="reference-help" class="help"></p>
-        <div id="reference-warning" class="alert alert-warning" role="alert" hidden></div>
-      </section>
+          <p id="reference-help" class="help"></p>
+          <div id="reference-warning" class="alert alert-warning" role="alert" hidden></div>
+        </section>
 
-      <section class="card hero" aria-labelledby="hero-title">
-        <h2 id="hero-title" class="eyebrow">Tabulación en 24 h</h2>
-        <div class="hero-main">
-          <span id="hero-rate" class="hero-rate"></span>
-          <span id="hero-status" class="status-pill"></span>
-        </div>
-        <p id="hero-detail" class="hero-detail"></p>
-        <div class="gauge" aria-hidden="true">
-          <div id="gauge-fill" class="gauge-fill"></div>
-          <div id="gauge-baseline" class="gauge-baseline"><span id="gauge-label"></span></div>
-        </div>
-      </section>
+        <section class="card hero" aria-labelledby="hero-title">
+          <h2 id="hero-title" class="eyebrow">Tabulación en 24 h</h2>
+          <div class="hero-main">
+            <span id="hero-rate" class="hero-rate"></span>
+            <span id="hero-status" class="status-pill"></span>
+          </div>
+          <p id="hero-detail" class="hero-detail"></p>
+          <div class="gauge" aria-hidden="true">
+            <div id="gauge-fill" class="gauge-fill"></div>
+            <div id="gauge-baseline" class="gauge-baseline"><span id="gauge-label"></span></div>
+          </div>
+        </section>
 
-      <section class="card" aria-labelledby="breakdown-title">
-        <h2 id="breakdown-title" class="section-title">Desglose</h2>
-        <p class="section-note">Haz clic en una categoría para ver sus tarjetas.</p>
-        <div id="breakdown" class="breakdown"></div>
-      </section>
+        <section class="card" aria-labelledby="breakdown-title">
+          <h2 id="breakdown-title" class="section-title">Desglose</h2>
+          <p class="section-note">Haz clic en una categoría para ver sus tarjetas.</p>
+          <div id="breakdown" class="breakdown"></div>
+        </section>
 
-      <section class="card" aria-labelledby="flow-title">
-        <h2 id="flow-title" class="section-title">Flujo de las sesiones</h2>
-        <p class="section-note">Estado de las tarjetas en este export. No depende de la hora de referencia.</p>
-        <div id="flow-warning" class="alert alert-warning" role="alert" hidden></div>
-        <div id="flow-events" class="flow-events"></div>
-        <div id="validation" class="validation"></div>
-        <div id="city-status" class="city-status"></div>
-      </section>
+        <section class="card" aria-labelledby="flow-title">
+          <h2 id="flow-title" class="section-title">Flujo de las sesiones</h2>
+          <p class="section-note">Estado de las tarjetas en este export. No depende de la hora de referencia.</p>
+          <div id="flow-warning" class="alert alert-warning" role="alert" hidden></div>
+          <div id="flow-events" class="flow-events"></div>
+          <div id="validation" class="validation"></div>
+          <div id="city-status" class="city-status"></div>
+        </section>
 
-      <section class="card issues" aria-labelledby="issues-title">
-        <h2 id="issues-title" class="section-title">Problemas de datos</h2>
-        <div id="issues"></div>
+        <section class="card issues" aria-labelledby="issues-title">
+          <h2 id="issues-title" class="section-title">Problemas de datos</h2>
+          <div id="issues"></div>
+        </section>
+      </div>
+
+      <section class="card adoption" id="adoption" aria-labelledby="adoption-title" hidden>
+        <h2 id="adoption-title" class="section-title">Adopción por rol</h2>
+        <p class="section-note">Encuesta SUS, mensajes de seguimiento por WhatsApp y horas de mantenimiento.</p>
+        <div id="role-warning" class="alert alert-warning" hidden></div>
+        <div id="sus" class="adoption-block" hidden></div>
+        <div id="whatsapp" class="adoption-block" hidden></div>
+        <div id="hours" class="adoption-block" hidden></div>
       </section>
     </div>
   </main>
