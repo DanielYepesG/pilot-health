@@ -10,7 +10,7 @@
     sessionsByCityStatus, flowEvents, validationMedianHours,
     detectFileKind, parseSusRows, parseHoursRows, parseWhatsappRows,
     susByRole, hoursByRoleWeek, compareRoles, whatsappTrend, SUS_THRESHOLD, WHATSAPP_GOAL_MAX, buildAlerts,
-    defaultReferenceTime, orderExports, compareSnapshots,
+    defaultReferenceTime, orderExports, compareSnapshots, chartDataTabulation, chartDataSus, wrapRoleLabel,
   } = window;
 
   // The four kinds of file the app understands, in display order.
@@ -58,6 +58,7 @@
     referenceHelp: $('reference-help'),
     referenceWarning: $('reference-warning'),
     referenceNotice: $('reference-notice'),
+    trendChart: $('trend-chart'),
     comparison: $('comparison'),
     comparisonNote: $('comparison-note'),
     comparisonWarning: $('comparison-warning'),
@@ -98,6 +99,7 @@
   const fmtSigned = (n, format) => `${n < 0 ? '−' : n > 0 ? '+' : ''}${format(Math.abs(n))}`;
   const shortDateFormat = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short' });
   const fmtWeek = (date) => `Semana del ${shortDateFormat.format(date)}`;
+  const fmtWeekShort = (date) => shortDateFormat.format(date);
 
   // ---------------------------------------------------------------------------
   // DOM helper: builds elements with text only (no innerHTML).
@@ -276,12 +278,245 @@
     if (data) {
       renderReference();
       renderHero(tabulation);
+      renderTrendChart();
       renderComparison();
       renderBreakdown(tabulation);
       renderFlow(data);
       renderIssues(data);
     }
     renderAdoption(adoption);
+  }
+
+  // --- Charts (Chart.js): they only draw what metrics.js returns ----------------
+
+  // Validated for color vision deficiency (dataviz validator): orange vs blue, CVD ΔE 26.6.
+  // Orange is below 3:1 on white, so the SUS chart also uses texture and the table stays next to it.
+  const CHART_COLORS = {
+    latest: '#257de0',     // day 14 / tabulation line
+    previous: '#f47230',   // day 7, drawn with stripes
+    previousTint: '#fde6da',
+    reference: '#5f6b7a',  // dashed reference lines
+    text: '#1c2430',
+    muted: '#5f6b7a',
+    grid: '#e3e7ec',
+  };
+  const charts = {};
+
+  // Room on the right of the plot for the reference-line label, so it never covers data.
+  const REFERENCE_LABEL_WIDTH = 76;
+
+  // Dashed horizontal line (baseline 84 %, threshold 70), labelled in the right margin. Drawing only.
+  const referenceLinePlugin = {
+    id: 'referenceLine',
+    afterDatasetsDraw(chart, args, opts) {
+      if (!opts || typeof opts.value !== 'number') return;
+      const { ctx, chartArea } = chart;
+      const y = chart.scales.y.getPixelForValue(opts.value);
+      ctx.save();
+      ctx.strokeStyle = CHART_COLORS.reference;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(chartArea.left, y);
+      ctx.lineTo(chartArea.right, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = CHART_COLORS.muted;
+      ctx.font = '600 12px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      const lines = [].concat(opts.label);
+      const lineHeight = 14;
+      lines.forEach((line, i) => {
+        ctx.fillText(line, chartArea.right + 8, y + (i - (lines.length - 1) / 2) * lineHeight);
+      });
+      ctx.restore();
+    },
+  };
+
+  // Value next to each point of the first dataset: above it, or below when opts.below(value)
+  // says so (points under the reference line, so the label does not sit on the line). Drawing only.
+  const valueLabelsPlugin = {
+    id: 'valueLabels',
+    afterDatasetsDraw(chart, args, opts) {
+      if (!opts || typeof opts.format !== 'function') return;
+      const { ctx } = chart;
+      const meta = chart.getDatasetMeta(0);
+      ctx.save();
+      ctx.fillStyle = CHART_COLORS.text;
+      ctx.font = '600 13px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      meta.data.forEach((point, i) => {
+        const value = chart.data.datasets[0].data[i];
+        if (value === null || value === undefined) return;
+        const below = typeof opts.below === 'function' && opts.below(value);
+        ctx.textBaseline = below ? 'top' : 'bottom';
+        ctx.fillText(opts.format(value), point.x, below ? point.y + 10 : point.y - 10);
+      });
+      ctx.restore();
+    },
+  };
+
+  function stripes(color, tint) {
+    const tile = document.createElement('canvas');
+    tile.width = 8;
+    tile.height = 8;
+    const g = tile.getContext('2d');
+    g.fillStyle = tint;
+    g.fillRect(0, 0, 8, 8);
+    g.strokeStyle = color;
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(-2, 2); g.lineTo(2, -2);
+    g.moveTo(0, 8); g.lineTo(8, 0);
+    g.moveTo(6, 10); g.lineTo(10, 6);
+    g.stroke();
+    return g.createPattern(tile, 'repeat');
+  }
+
+  /**
+   * Prepares a canvas for a chart, or shows a discreet notice when Chart.js did not load.
+   * @returns {HTMLCanvasElement|null}
+   */
+  function chartCanvas(container, key, ariaLabel, fallbackText) {
+    if (charts[key]) {
+      charts[key].destroy();
+      delete charts[key];
+    }
+    if (typeof window.Chart !== 'function') {
+      container.replaceChildren(el('p', {
+        class: 'chart-fallback',
+        text: `Gráfico no disponible: no se pudo cargar la librería de gráficos (¿sin internet?). ${fallbackText}`,
+      }));
+      return null;
+    }
+    const canvas = el('canvas', { role: 'img', 'aria-label': ariaLabel });
+    container.replaceChildren(el('div', { class: 'chart-canvas' }, canvas));
+    return canvas;
+  }
+
+  const baseScales = (yMin, yMax, tickFormat) => ({
+    y: {
+      min: yMin, max: yMax,
+      ticks: { stepSize: 20, color: CHART_COLORS.muted, callback: tickFormat },
+      grid: { color: CHART_COLORS.grid },
+      border: { display: false },
+    },
+    x: { ticks: { color: CHART_COLORS.muted }, grid: { display: false } },
+  });
+
+  function trendSnapshots() {
+    return state.exports.map((e) => ({
+      fileName: e.fileName,
+      exportDate: e.exportDate,
+      sessions: e.sessions,
+      reference: e === state.data ? state.reference : defaultReferenceTime(e.exportDate, e.referenceTime).time,
+    }));
+  }
+
+  function renderTrendChart() {
+    const chartData = chartDataTabulation(trendSnapshots());
+    const labels = chartData.points.map(exportLabel);
+    const valueText = (p) => (p.value === null ? 'sin datos' : fmtPercent(p.value / 100));
+    const summary = chartData.points.map((p, i) => `${labels[i]} ${valueText(p)}`).join(' · ');
+    const canvas = chartCanvas(ui.trendChart, 'trend', `Tabulación en 24 h por export: ${summary}`,
+      `Valores por export: ${summary}.`);
+    if (!canvas) return;
+
+    charts.trend = new window.Chart(canvas, {
+      type: 'line',
+      data: {
+        labels,
+        datasets: [{
+          label: 'Tabulación en 24 h',
+          data: chartData.points.map((p) => p.value),
+          borderColor: CHART_COLORS.latest,
+          backgroundColor: CHART_COLORS.latest,
+          borderWidth: 2,
+          pointRadius: 5,
+          pointHoverRadius: 7,
+          pointBorderColor: '#ffffff',
+          pointBorderWidth: 2,
+          spanGaps: false,
+        }],
+      },
+      options: {
+        animation: false,
+        maintainAspectRatio: false,
+        layout: { padding: { top: 24, right: REFERENCE_LABEL_WIDTH } },
+        interaction: { mode: 'index', intersect: false },
+        scales: Object.assign(baseScales(chartData.yMin, chartData.yMax, (v) => `${v} %`), {
+          x: { offset: true, ticks: { color: CHART_COLORS.muted }, grid: { display: false } },
+        }),
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: (item) => {
+                const p = chartData.points[item.dataIndex];
+                return `${valueText(p)} (${p.compliant} de ${p.denominator}) · referencia ${fmtDateTime(p.reference)}`;
+              },
+            },
+          },
+          referenceLine: { value: chartData.baseline, label: ['Línea base', `${Math.round(chartData.baseline)} %`] },
+          valueLabels: { format: (v) => fmtPercent(v / 100), below: (v) => v < chartData.baseline },
+        },
+      },
+      plugins: [referenceLinePlugin, valueLabelsPlugin],
+    });
+  }
+
+
+  function renderSusChart(container, sus) {
+    const chartData = chartDataSus(sus);
+    const canvas = chartCanvas(container, 'sus', `SUS por rol: ${chartData.series.map((s) => s.label).join(' y ')}`,
+      'Los puntajes por rol están en la tabla de arriba.');
+    if (!canvas) return;
+
+    const latestIndex = chartData.series.length - 1;
+    charts.sus = new window.Chart(canvas, {
+      type: 'bar',
+      data: {
+        labels: chartData.labels.map((label) => wrapRoleLabel(label)),
+        datasets: chartData.series.map((s, i) => {
+          const isLatest = i === latestIndex;
+          return {
+            label: s.label,
+            data: s.values,
+            backgroundColor: isLatest ? CHART_COLORS.latest : stripes(CHART_COLORS.previous, CHART_COLORS.previousTint),
+            borderColor: isLatest ? CHART_COLORS.latest : CHART_COLORS.previous,
+            borderWidth: isLatest ? 0 : 1.5,
+            borderRadius: 4,
+            barPercentage: 0.9,
+            categoryPercentage: 0.7,
+          };
+        }),
+      },
+      options: {
+        animation: false,
+        maintainAspectRatio: false,
+        layout: { padding: { right: REFERENCE_LABEL_WIDTH } },
+        scales: Object.assign(baseScales(chartData.yMin, chartData.yMax), {
+          x: { ticks: { color: CHART_COLORS.muted, maxRotation: 0, minRotation: 0, autoSkip: false }, grid: { display: false } },
+        }),
+        plugins: {
+          legend: {
+            display: chartData.series.length > 1,
+            position: 'top',
+            align: 'start',
+            labels: { color: CHART_COLORS.text, boxWidth: 18, boxHeight: 12 },
+          },
+          tooltip: {
+            callbacks: {
+              title: (items) => chartData.labels[items[0].dataIndex],
+              label: (item) => `${item.dataset.label}: ${item.raw === null ? 'sin respuestas' : fmtOne(item.raw)}`,
+            },
+          },
+          referenceLine: { value: chartData.threshold, label: ['Umbral', String(chartData.threshold)] },
+        },
+      },
+      plugins: [referenceLinePlugin],
+    });
   }
 
   // --- Comparison between exports (HU5) --------------------------------------
@@ -842,10 +1077,14 @@
       return score === undefined ? '—' : { text: fmtOne(score), class: score < SUS_THRESHOLD ? 'is-below' : null };
     })));
 
+    const susChartBox = el('div', { class: 'chart-box' });
     ui.sus.replaceChildren(...[
       ...blockHead('Usabilidad (SUS)', `Puntaje de 0 a 100 por persona y promedio por rol; n = personas que respondieron el día ${latestDay}. `
         + `En rojo, por debajo de ${SUS_THRESHOLD}. La alerta va por rol y usa el día ${latestDay}, el más reciente.`),
       simpleTable(columns, rows, { rowClass: (i) => (i === rows.length - 1 ? 'total-row' : null) }),
+      el('h4', { class: 'chart-title', text: days.length > 1
+        ? `SUS por rol: día ${days[days.length - 2]} frente a día ${latestDay}` : `SUS por rol: día ${latestDay}` }),
+      susChartBox,
       el('details', {}, [
         el('summary', { text: `Ver puntaje por persona (${plural(Object.keys(byPerson).length, 'persona', 'personas')})` }),
         simpleTable([{ text: 'Persona' }, { text: 'Rol' }].concat(days.map((d) => ({ text: `Día ${d}`, num: true }))), personRows),
@@ -853,6 +1092,7 @@
       fileIssues(file.parsed),
     ].filter(Boolean));
     ui.sus.hidden = false;
+    renderSusChart(susChartBox, sus);
   }
 
   const WHATSAPP_STATUS = {
@@ -864,14 +1104,14 @@
 
   function renderWhatsapp(file, trend) {
     const rows = trend.weeks.map((w) => [
-      fmtWeek(w.weekStart),
+      fmtWeekShort(w.weekStart),
       w.messages,
       fmtSigned(w.vsBaseline, String),
       el('span', { class: `status-pill small ${WHATSAPP_STATUS[w.status].tone}`, text: WHATSAPP_STATUS[w.status].text }),
       w.note || '—',
     ]);
     const table = simpleTable(
-      [{ text: 'Semana' }, { text: 'Mensajes', num: true }, { text: 'Frente a la línea base', num: true },
+      [{ text: 'Semana del' }, { text: 'Mensajes', num: true }, { text: 'Vs. línea base', num: true },
         { text: 'Estado' }, { text: 'Nota' }],
       rows,
     );

@@ -381,6 +381,19 @@ tr:last-child td { border-bottom: none; }
 .alerts-ok { margin: 0; color: var(--muted); font-size: 14px; }
 .alerts-missing { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
 
+/* Charts */
+.chart-box { margin-top: 8px; }
+.chart-canvas { position: relative; height: 280px; }
+.chart-title { margin: 16px 0 0; font-size: 14px; }
+.chart-fallback {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 /* Comparison between exports */
 .comparison tr.period-row td { color: var(--muted); font-size: 13px; border-top: 2px solid var(--border); }
 .overlap-note { margin: 8px 0 0; }

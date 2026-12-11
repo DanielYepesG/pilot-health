@@ -570,7 +570,73 @@
     return { rows, period: periodTabulation(current.sessions, current.reference, previous.reference, current.reference) };
   }
 
+  // ---------------------------------------------------------------------------
+  // Chart data: the charts only draw what these functions return
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Cumulative 24 h tabulation per loaded export, in percent (null = no measurable sessions).
+   * @param {{fileName: string, exportDate: Date|null, sessions: object[], reference: Date}[]} snapshots oldest first
+   */
+  function chartDataTabulation(snapshots) {
+    const points = snapshots.map((s) => {
+      const tab = tabulation24h(s.sessions, s.reference);
+      return {
+        fileName: s.fileName,
+        exportDate: s.exportDate,
+        reference: s.reference,
+        value: tab.rate === null ? null : tab.rate * 100,
+        compliant: tab.compliant,
+        denominator: tab.denominator,
+      };
+    });
+    return { points, baseline: TABULATION_BASELINE * 100, yMin: 0, yMax: 100 };
+  }
+
+  /**
+   * SUS average per role, one series per day (null = no answers that day).
+   * Labels carry n, the people who answered on the latest day: "Facilitador (n = 6)".
+   * @param {object} sus result of susByRole
+   */
+  function chartDataSus(sus) {
+    const labels = sus.roles.map((role) => {
+      const n = sus.latestDay === null ? 0 : sus.byRole[role][sus.latestDay].count;
+      return `${role} (n = ${n})`;
+    });
+    const series = sus.days.map((day) => ({
+      day,
+      label: `Día ${day}`,
+      values: sus.roles.map((role) => {
+        const entry = sus.byRole[role][day];
+        return entry.count > 0 ? entry.average : null;
+      }),
+    }));
+    return { labels, series, threshold: sus.threshold, yMin: 0, yMax: 100 };
+  }
+
+  /**
+   * Axis label of a role on short lines, so it can stay horizontal:
+   * "Soporte de implementación (n = 1)" -> ["Soporte de", "implementación", "(n = 1)"].
+   * Takes only the label (no width argument), so labels.map(wrapRoleLabel) is safe.
+   */
+  const ROLE_LABEL_MAX_CHARS = 14;
+  function wrapRoleLabel(label) {
+    const maxChars = ROLE_LABEL_MAX_CHARS;
+    const match = label.match(/^(.*) (\(n = \d+\))$/);
+    const role = match ? match[1] : label;
+    const lines = [];
+    role.split(' ').forEach((word) => {
+      const last = lines[lines.length - 1];
+      if (last && `${last} ${word}`.length <= maxChars) lines[lines.length - 1] = `${last} ${word}`;
+      else lines.push(word);
+    });
+    return match ? lines.concat(match[2]) : lines;
+  }
+
   const api = {
+    wrapRoleLabel,
+    chartDataTabulation,
+    chartDataSus,
     FOLLOW_UP_HOUR,
     defaultReferenceTime,
     orderExports,

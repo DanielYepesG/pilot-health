@@ -67,6 +67,12 @@
           </div>
         </section>
 
+        <section class="card" aria-labelledby="trend-title">
+          <h2 id="trend-title" class="section-title">Tabulación en 24 h (acumulado)</h2>
+          <p class="section-note">Un punto por export cargado, cada uno con su hora de referencia.</p>
+          <div id="trend-chart" class="chart-box"></div>
+        </section>
+
         <section class="card comparison" id="comparison" aria-labelledby="comparison-title" hidden>
           <h2 id="comparison-title" class="section-title">Comparación con el export anterior</h2>
           <p id="comparison-note" class="section-note"></p>
@@ -107,6 +113,8 @@
     </div>
   </main>
 
+  <!-- Chart library (allowed by CLAUDE.md). If it does not load, the app keeps working with tables. -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="parse.js"></script>
   <script src="metrics.js"></script>
   <script src="app.js"></script>
