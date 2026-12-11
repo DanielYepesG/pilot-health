@@ -297,6 +297,7 @@ th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--bor
 th { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 td.key { font-weight: 600; white-space: nowrap; }
+th.as-is { text-transform: none; }
 tr:last-child td { border-bottom: none; }
 
 /* Flow */
@@ -386,6 +387,7 @@ tr:last-child td { border-bottom: none; }
 .adoption-block h3 { margin: 0; font-size: 15px; }
 .block-note { margin: 2px 0 8px; color: var(--muted); font-size: 13px; }
 .adoption-block td.is-below { color: var(--bad); font-weight: 700; background: var(--bad-soft); }
+.adoption-block td:first-child { white-space: nowrap; }
 .adoption-block tr.total-row td { font-weight: 600; border-top: 2px solid var(--border); }
 .adoption-block details { margin-top: 8px; }
 .adoption-block details summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--accent); }

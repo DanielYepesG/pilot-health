@@ -66,6 +66,7 @@ Como líder, quiero comparar el seguimiento actual con el anterior y ver alertas
 8. **Hora de referencia del export:** la app propone el `Updated` más reciente del archivo, pero la muestra en un campo visible y editable. Si el export está desactualizado o se exportó tarde, el líder la corrige y las pendientes en plazo o vencidas se recalculan. No puede ser anterior al último Updated del archivo: si lo es, la app avisa y no recalcula.
 9. **Mediana del tiempo de validación** (10 de diciembre de 2026): excluye las sesiones devueltas (estado En corrección o motivo de devolución), que se muestran aparte con su conteo, porque su Hora tabulación es la re-tabulación y acortaría el tiempo. Las excepciones de conectividad sí entran: retrasan la tabulación en campo, no la validación.
 10. **Sesión devuelta con excepción de conectividad** (10 de diciembre de 2026): cuenta como devuelta en el flujo y como excepción en la tabulación en 24 h; la pantalla lo explica.
+11. **Alertas de adopción** (11 de diciembre de 2026): la alerta de SUS va por rol con el día más reciente y, si el rol tiene una sola respuesta, dice "n = 1" junto al puntaje. La tabla muestra n por rol y el promedio general solo como contexto, sin alerta. En WhatsApp, las semanas que empiezan antes del inicio del piloto (10 de diciembre de 2026) se muestran como "Línea base" y no se comparan con la meta; la alerta usa la semana más reciente del piloto.
 
 ## Fuera del alcance (versión 1)
 - Conexión directa con la API de Jira.

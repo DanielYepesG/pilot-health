@@ -284,8 +284,8 @@
         + `por debajo de la línea base del ${Math.round(alert.threshold * 100)} %.`;
     }
     if (alert.metric === 'sus') {
-      const who = alert.count > 1 ? ` (promedio de ${alert.count} personas)` : '';
-      return `${alert.role}: ${fmtOne(alert.value)} el día ${alert.day}${who}, por debajo de ${alert.threshold}.`;
+      const who = alert.smallSample ? ' (n = 1)' : ` (promedio, n = ${alert.count})`;
+      return `${alert.role}: ${fmtOne(alert.value)}${who} el día ${alert.day}, por debajo de ${alert.threshold}.`;
     }
     return `${plural(alert.value, 'mensaje', 'mensajes')} en la ${fmtWeek(alert.weekStart).toLowerCase()}, `
       + `por encima de la meta (máximo ${alert.threshold}).`;
@@ -528,7 +528,9 @@
    * options.rowClass(rowIndex) and options.mutedZero are optional.
    */
   function simpleTable(columns, rows, options = {}) {
-    const head = el('tr', {}, columns.map((c) => el('th', { class: c.num ? 'num' : null, text: c.text })));
+    const head = el('tr', {}, columns.map((c) => el('th', {
+      class: [c.num ? 'num' : '', c.class || ''].filter(Boolean).join(' ') || null, text: c.text,
+    })));
     const body = rows.map((cells, i) => el('tr', { class: options.rowClass ? options.rowClass(i) : null },
       cells.map((raw, j) => {
         const isNode = raw instanceof Node;
@@ -706,7 +708,7 @@
     const changeCell = (entry, prev) => (entry && prev && entry.count > 0 && prev.count > 0
       ? fmtSigned(entry.average - prev.average, fmtOne) : '—');
 
-    const columns = [{ text: 'Rol' }, { text: 'Personas', num: true }]
+    const columns = [{ text: 'Rol' }, { text: 'n', num: true, class: 'as-is' }]
       .concat(days.map((d) => ({ text: `Día ${d}`, num: true })))
       .concat(previousDay !== null ? [{ text: 'Cambio', num: true }] : []);
     const row = (label, people, entries) => [label, people]
@@ -715,7 +717,7 @@
     const rows = roles.map((role) => row(role, byRole[role][latestDay].count, byRole[role]));
     const overallEntries = {};
     days.forEach((d) => { overallEntries[d] = Object.assign({ below: false }, overall[d]); });
-    rows.push(row('Todas las personas', overall[latestDay].count, overallEntries));
+    rows.push(row('Promedio general (contexto, sin alerta)', overall[latestDay].count, overallEntries));
 
     const byPerson = {};
     sus.people.forEach((p) => {
@@ -729,8 +731,8 @@
     })));
 
     ui.sus.replaceChildren(...[
-      ...blockHead('Usabilidad (SUS)', `Puntaje de 0 a 100 por persona y promedio por rol. En rojo, por debajo de ${SUS_THRESHOLD}. `
-        + `La alerta usa el día ${latestDay}, el más reciente.`),
+      ...blockHead('Usabilidad (SUS)', `Puntaje de 0 a 100 por persona y promedio por rol; n = personas que respondieron el día ${latestDay}. `
+        + `En rojo, por debajo de ${SUS_THRESHOLD}. La alerta va por rol y usa el día ${latestDay}, el más reciente.`),
       simpleTable(columns, rows, { rowClass: (i) => (i === rows.length - 1 ? 'total-row' : null) }),
       el('details', {}, [
         el('summary', { text: `Ver puntaje por persona (${plural(Object.keys(byPerson).length, 'persona', 'personas')})` }),
@@ -742,6 +744,7 @@
   }
 
   const WHATSAPP_STATUS = {
+    baseline: { text: 'Línea base', tone: 'is-empty' },
     above_goal: { text: 'Sobre la meta', tone: 'is-below' },
     in_goal: { text: 'En la meta', tone: 'is-ok' },
     below_goal: { text: 'Bajo la meta', tone: 'is-ok' },
@@ -764,7 +767,8 @@
     ui.whatsapp.replaceChildren(...[
       ...blockHead('Mensajes de seguimiento por WhatsApp',
         `Por semana, frente a la línea base de ${trend.baseline} y la meta de ${trend.goalMin} a ${trend.goalMax}. `
-        + `La alerta usa la semana más reciente.`),
+        + `Las semanas que empiezan antes del inicio del piloto (${fmtDate(parseIsoWeek(trend.pilotStart))}) son línea base. `
+        + 'La alerta usa la semana más reciente del piloto.'),
       table,
       fileIssues(file.parsed),
     ].filter(Boolean));

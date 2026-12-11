@@ -284,6 +284,8 @@
   const WHATSAPP_BASELINE = 14;
   const WHATSAPP_GOAL_MIN = 5;
   const WHATSAPP_GOAL_MAX = 6;
+  // Pilot start: weeks that begin before this day are baseline, not measured against the goal.
+  const PILOT_START = '2026-12-10';
 
   function average(values) {
     return values.length === 0 ? null : values.reduce((a, b) => a + b, 0) / values.length;
@@ -375,25 +377,31 @@
 
   /**
    * WhatsApp follow-up messages per week against the baseline (14) and the goal (5-6).
-   * status: "above_goal" (> 6, alert), "in_goal" (5-6), "below_goal" (< 5, better than the goal).
+   * status: "baseline" (week starts before the pilot), "above_goal" (> 6, alert),
+   * "in_goal" (5-6), "below_goal" (< 5, better than the goal).
+   * `latest` is the most recent pilot week (null if every week is baseline).
    * @param {{weekKey: string, messages: number, note: string}[]} weeks sorted by week
+   * @param {string} [pilotStart] "YYYY-MM-DD"
    */
-  function whatsappTrend(weeks) {
-    const statusOf = (n) => {
+  function whatsappTrend(weeks, pilotStart = PILOT_START) {
+    const statusOf = (n, weekKey) => {
+      if (weekKey < pilotStart) return 'baseline';
       if (n > WHATSAPP_GOAL_MAX) return 'above_goal';
       if (n >= WHATSAPP_GOAL_MIN) return 'in_goal';
       return 'below_goal';
     };
     const rows = weeks.map((w) => Object.assign({}, w, {
       vsBaseline: w.messages - WHATSAPP_BASELINE,
-      status: statusOf(w.messages),
+      status: statusOf(w.messages, w.weekKey),
     }));
+    const pilotWeeks = rows.filter((w) => w.status !== 'baseline');
     return {
+      pilotStart,
       baseline: WHATSAPP_BASELINE,
       goalMin: WHATSAPP_GOAL_MIN,
       goalMax: WHATSAPP_GOAL_MAX,
       weeks: rows,
-      latest: rows.length > 0 ? rows[rows.length - 1] : null,
+      latest: pilotWeeks.length > 0 ? pilotWeeks[pilotWeeks.length - 1] : null,
     };
   }
 
@@ -439,6 +447,7 @@
         if (entry.count > 0 && entry.average < limits.sus) {
           alerts.push({
             metric: 'sus', day: sus.latestDay, role, value: entry.average, count: entry.count, threshold: limits.sus,
+            smallSample: entry.count === 1, // one answer: the alert says "n = 1"
           });
         }
       });
@@ -464,6 +473,7 @@
     WHATSAPP_BASELINE,
     WHATSAPP_GOAL_MIN,
     WHATSAPP_GOAL_MAX,
+    PILOT_START,
     susScore,
     susByRole,
     hoursByRoleWeek,

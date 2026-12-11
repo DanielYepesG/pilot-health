@@ -164,7 +164,8 @@
     assert.equal(`${r.goalMin}-${r.goalMax}`, '5-6', 'meta');
     assert.equal(r.weeks.map((w) => w.messages).join(','), '14,13,9,6', 'mensajes');
     assert.equal(r.weeks.map((w) => w.vsBaseline).join(','), '0,-1,-5,-8', 'frente a la línea base');
-    assert.equal(r.weeks.map((w) => w.status).join(','), 'above_goal,above_goal,above_goal,in_goal', 'estado');
+    assert.equal(r.weeks.map((w) => w.status).join(','), 'baseline,baseline,above_goal,in_goal', 'estado');
+    assert.equal(r.pilotStart, '2026-12-10', 'inicio del piloto');
     assert.equal(r.latest.weekKey, '2026-12-21', 'semana más reciente');
     assert.equal(r.latest.messages, 6, 'mensajes de la última semana');
   });
@@ -176,5 +177,28 @@
     assert.equal(status(5), 'in_goal', '5');
     assert.equal(status(4), 'below_goal', '4');
     assert.equal(M.whatsappTrend([]).latest, null, 'sin semanas');
+  });
+
+  test('WhatsApp: semanas que empiezan antes del 10-dic son línea base', () => {
+    const r = M.whatsappTrend([
+      { weekKey: '2026-12-07', messages: 13, note: '' },
+      { weekKey: '2026-12-10', messages: 8, note: '' },
+    ]);
+    assert.equal(r.weeks.map((w) => w.status).join(','), 'baseline,above_goal', '7-dic base, 10-dic piloto');
+    assert.equal(r.latest.weekKey, '2026-12-10', 'última semana del piloto');
+  });
+
+  test('WhatsApp: solo semanas de línea base → sin semana del piloto para alertar', () => {
+    const r = M.whatsappTrend([{ weekKey: '2026-11-30', messages: 14, note: '' }]);
+    assert.equal(r.weeks[0].status, 'baseline', 'estado');
+    assert.equal(r.latest, null, 'sin semana del piloto');
+    assert.equal(M.buildAlerts({ whatsapp: r }).notEvaluated.join(','), 'tabulation,sus,whatsapp', 'no revisada');
+  });
+
+  test('SUS real: n por rol y promedio general como contexto', () => {
+    const r = M.susByRole(loadSus().records);
+    assert.equal(r.roles.map((role) => r.byRole[role][14].count).join(','), '1,1,1,1,6', 'n por rol el día 14');
+    assert.equal(r.overall[14].count, 10, 'n general');
+    assert.equal(r.overall[14].below, undefined, 'el promedio general no lleva marca de alerta');
   });
 })();

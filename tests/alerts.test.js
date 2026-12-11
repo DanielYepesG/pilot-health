@@ -41,6 +41,7 @@
     const r = M.buildAlerts({ sus: susOf([[14, 'Analista', 67.5], [14, 'Líder', 90], [14, 'Soporte', 50]]) });
     assert.equal(r.alerts.map((a) => `${a.role} ${a.value}`).join(' | '), 'Analista 67.5 | Soporte 50', 'roles bajo 70');
     assert.equal(r.alerts[0].day, 14, 'día');
+    assert.equal(M.buildAlerts({ sus: susOf([[14, 'Analista', 60], [14, 'Analista', 60]]) }).alerts[0].smallSample, false, 'n = 2');
   });
 
   test('Alertas: SUS usa solo el día más reciente', () => {
@@ -81,6 +82,8 @@
     assert.equal(r.alerts[0].value.toFixed(3), '0.757', 'tabulación 28/37');
     assert.equal(r.alerts.slice(1).map((a) => `${a.role} ${a.value}`).join(' | '),
       'Coordinadora Medellín 55 | Analista Bogotá 60', 'roles SUS día 14');
+    assert.equal(r.alerts.slice(1).map((x) => x.count).join(','), '1,1', 'n = 1 en cada rol con alerta');
+    assert.equal(r.alerts.slice(1).every((x) => x.smallSample), true, 'marcadas como muestra de una persona');
     assert.equal(r.evaluated.join(','), 'tabulation,sus,whatsapp', 'todo revisado');
   });
 
