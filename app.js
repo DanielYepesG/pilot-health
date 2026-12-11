@@ -10,6 +10,7 @@
     sessionsByCityStatus, flowEvents, validationMedianHours,
     detectFileKind, parseSusRows, parseHoursRows, parseWhatsappRows,
     susByRole, hoursByRoleWeek, compareRoles, whatsappTrend, SUS_THRESHOLD, WHATSAPP_GOAL_MAX, buildAlerts,
+    defaultReferenceTime, orderExports, compareSnapshots,
   } = window;
 
   // The four kinds of file the app understands, in display order.
@@ -25,9 +26,12 @@
   // ---------------------------------------------------------------------------
 
   const state = {
-    data: null,            // Jira export: result of normalizeJiraRows
-    latestUpdated: null,   // latest "Updated" in the file: proposed reference and lower bound
-    reference: null,       // reference time used by every calculation
+    data: null,            // current Jira export (most recent): result of normalizeJiraRows
+    previous: null,        // previous Jira export, compared with the current one
+    exports: [],           // every loaded Jira export, oldest first (orderExports)
+    latestUpdated: null,   // latest "Updated" of the current export: lower bound of the reference
+    defaultReference: { time: null, source: 'none' }, // proposal: file date at 9:00 a. m.
+    reference: null,       // reference time of the current export, used by every calculation
     files: { sus: null, whatsapp: null, hours: null }, // complementary files: {fileName, parsed}
     loadNotes: [],         // notes about the last load (e.g. several Jira exports at once)
   };
@@ -53,6 +57,12 @@
     referenceBadge: $('reference-badge'),
     referenceHelp: $('reference-help'),
     referenceWarning: $('reference-warning'),
+    referenceNotice: $('reference-notice'),
+    comparison: $('comparison'),
+    comparisonNote: $('comparison-note'),
+    comparisonWarning: $('comparison-warning'),
+    comparisonTable: $('comparison-table'),
+    comparisonOverlap: $('comparison-overlap'),
     heroRate: $('hero-rate'),
     heroStatus: $('hero-status'),
     heroDetail: $('hero-detail'),
@@ -166,15 +176,14 @@
 
     state.loadNotes = [];
     if (jiraExports.length > 0) {
-      // Several exports at once: use the most recent one (comparison comes in a later step).
-      const when = (d) => (d.exportDate || d.referenceTime || new Date(0)).getTime();
-      jiraExports.sort((a, b) => when(a) - when(b));
-      const latest = jiraExports[jiraExports.length - 1];
-      if (jiraExports.length > 1) {
-        state.loadNotes.push(`Subiste ${jiraExports.length} exports de Jira: por ahora se usa uno, el más reciente `
-          + `(${latest.fileName}).`);
+      // Exports accumulate: the most recent is the current one, the one before it is compared.
+      state.exports = orderExports(state.exports.concat(jiraExports));
+      state.previous = state.exports.length > 1 ? state.exports[state.exports.length - 2] : null;
+      setJiraExport(state.exports[state.exports.length - 1]);
+      if (state.exports.length > 2) {
+        state.loadNotes.push(`Hay ${state.exports.length} exports de Jira cargados: se comparan los dos más recientes. `
+          + 'Para empezar de cero, recarga la página.');
       }
-      setJiraExport(latest);
     }
 
     showLoadErrors(errors);
@@ -184,7 +193,8 @@
   function setJiraExport(data) {
     state.data = data;
     state.latestUpdated = data.referenceTime;
-    state.reference = data.referenceTime;
+    state.defaultReference = defaultReferenceTime(data.exportDate, data.referenceTime);
+    state.reference = state.defaultReference.time;
     ui.referenceInput.value = toDatetimeLocalValue(state.reference);
     ui.referenceInput.min = toDatetimeLocalValue(state.latestUpdated);
     hideReferenceWarning();
@@ -228,7 +238,7 @@
   }
 
   function resetReference() {
-    state.reference = state.latestUpdated;
+    state.reference = state.defaultReference.time;
     ui.referenceInput.value = toDatetimeLocalValue(state.reference);
     hideReferenceWarning();
     render();
@@ -266,11 +276,90 @@
     if (data) {
       renderReference();
       renderHero(tabulation);
+      renderComparison();
       renderBreakdown(tabulation);
       renderFlow(data);
       renderIssues(data);
     }
     renderAdoption(adoption);
+  }
+
+  // --- Comparison between exports (HU5) --------------------------------------
+
+  const COMPARISON_LABELS = {
+    tabulation: 'Tabulación en 24 h',
+    late: 'Tabuladas tarde',
+    overdue: 'Vencidas sin tabular',
+    pending: 'Pendientes en plazo',
+    exceptions: 'Excepciones de conectividad',
+    returned: 'Devoluciones',
+    rescheduled: 'Reprogramaciones',
+    cancelled: 'Cancelaciones',
+    sessions: 'Sesiones registradas',
+    unscheduled: 'No programadas',
+    validation: 'Tiempo de validación (mediana)',
+  };
+
+  const exportLabel = (data) => (data.exportDate ? shortDateFormat.format(data.exportDate) : data.fileName);
+
+  function comparisonValue(row, side) {
+    const value = row[side];
+    const detail = row[`${side}Detail`];
+    if (value === null) return '—';
+    if (row.id === 'tabulation') return `${fmtPercent(value)} (${detail.compliant}/${detail.denominator})`;
+    if (row.id === 'validation') return `${fmtHours(value)} (n = ${detail.count})`;
+    return value;
+  }
+
+  function comparisonDelta(row) {
+    if (row.delta === null) return '—';
+    if (row.id === 'tabulation') return fmtPoints(row.delta * 100);
+    if (row.id === 'validation') return `${fmtSigned(row.delta, oneDecimal.format)} h`;
+    return fmtSigned(row.delta, String);
+  }
+
+  function periodText(p) {
+    const share = `${p.compliant} de ${p.total} en 24 h`;
+    if (p.rate !== null) return `${share} (${fmtPercent(p.rate)}) · n = ${p.total}`;
+    return `${share} · n = ${p.total} · sin porcentaje: se necesitan al menos ${p.minForRate}`;
+  }
+
+  function renderComparison() {
+    const { previous, data } = state;
+    ui.comparison.hidden = !previous;
+    if (!previous) return;
+
+    const prevReference = defaultReferenceTime(previous.exportDate, previous.referenceTime);
+    const result = compareSnapshots(
+      { sessions: previous.sessions, reference: prevReference.time },
+      { sessions: data.sessions, reference: state.reference },
+    );
+    const prevName = exportLabel(previous);
+    const currName = exportLabel(data);
+
+    ui.comparisonNote.textContent = 'Acumulados desde el inicio del piloto. Referencias: '
+      + `${fmtDateTime(prevReference.time)} (anterior) y ${fmtDateTime(state.reference)} (actual, editable arriba).`;
+    ui.comparisonWarning.textContent = prevReference.source === 'latest_update'
+      ? `El export anterior (${previous.fileName}) no trae la fecha en el nombre: su referencia es el último Updated.` : '';
+    ui.comparisonWarning.hidden = prevReference.source !== 'latest_update';
+
+    const table = simpleTable(
+      [{ text: 'Métrica' }, { text: `${prevName} (anterior)`, num: true }, { text: `${currName} (actual)`, num: true },
+        { text: 'Variación', num: true }],
+      result.rows.map((row) => [COMPARISON_LABELS[row.id], comparisonValue(row, 'previous'),
+        comparisonValue(row, 'current'), comparisonDelta(row)]),
+    );
+    // Secondary row: sessions realized between the two references. Context only: no alert, no color.
+    table.querySelector('tbody').append(el('tr', { class: 'period-row' }, [
+      el('td', { text: `Sesiones del periodo (${prevName} → ${currName})` }),
+      el('td', { class: 'num', colspan: 3, text: periodText(result.period) }),
+    ]));
+    ui.comparisonTable.replaceChildren(table);
+
+    const overlap = flowEvents(data.sessions).returned.items.filter((it) => it.isException).map((it) => it.key);
+    ui.comparisonOverlap.textContent = overlap.length > 0
+      ? `Las categorías pueden solaparse (p. ej., ${overlap[0]} es devolución y excepción).`
+      : 'Las categorías pueden solaparse: una sesión puede contar en más de una fila.';
   }
 
   // --- Alerts (HU5) ---------------------------------------------------------
@@ -321,15 +410,16 @@
     ui.alerts.replaceChildren(...children);
   }
 
+  function jiraDetail(data) {
+    return [
+      data.exportDate ? `Export del ${fmtDate(data.exportDate)}` : 'Sin fecha en el nombre',
+      plural(data.sessions.length, 'sesión', 'sesiones'),
+      plural(data.reports.length, 'informe', 'informes'),
+    ].join(' · ');
+  }
+
   function fileDetail(kind) {
-    if (kind === 'jira') {
-      const data = state.data;
-      return [
-        data.exportDate ? `Export del ${fmtDate(data.exportDate)}` : 'Sin fecha en el nombre',
-        plural(data.sessions.length, 'sesión', 'sesiones'),
-        plural(data.reports.length, 'informe', 'informes'),
-      ].join(' · ');
-    }
+    if (kind === 'jira') return jiraDetail(state.data);
     const { records, issues } = state.files[kind].parsed;
     const parts = [];
     if (kind === 'sus') {
@@ -349,14 +439,20 @@
       ui.fileSummary.hidden = true;
       return;
     }
-    const items = FILE_KINDS.map(({ kind, label }) => {
+    const fileItem = (label, file, detail) => el('li', { class: file ? 'is-loaded' : 'is-missing' }, [
+      el('span', { class: 'file-kind', text: label }),
+      file
+        ? el('span', {}, [el('span', { class: 'file-name', text: file.fileName }), el('span', { text: detail })])
+        : el('span', { class: 'file-missing', text: 'Sin cargar' }),
+    ]);
+    const items = [];
+    FILE_KINDS.forEach(({ kind, label }) => {
       const file = kind === 'jira' ? state.data : state.files[kind];
-      return el('li', { class: file ? 'is-loaded' : 'is-missing' }, [
-        el('span', { class: 'file-kind', text: label }),
-        file
-          ? el('span', {}, [el('span', { class: 'file-name', text: file.fileName }), el('span', { text: fileDetail(kind) })])
-          : el('span', { class: 'file-missing', text: 'Sin cargar' }),
-      ]);
+      const jiraLabel = state.previous ? 'Export de Jira (actual)' : label;
+      items.push(fileItem(kind === 'jira' ? jiraLabel : label, file, file ? fileDetail(kind) : null));
+      if (kind === 'jira' && state.previous) {
+        items.push(fileItem('Export anterior', state.previous, jiraDetail(state.previous)));
+      }
     });
     state.loadNotes.forEach((note) => items.push(el('li', { class: 'file-note', text: note })));
     ui.fileSummary.replaceChildren(...items);
@@ -364,16 +460,32 @@
   }
 
   function renderReference() {
-    const edited = state.latestUpdated && state.reference
-      && state.reference.getTime() !== state.latestUpdated.getTime();
+    const proposal = state.defaultReference;
+    const edited = proposal.time && state.reference && state.reference.getTime() !== proposal.time.getTime();
     ui.referenceBadge.hidden = !edited;
     ui.referenceReset.disabled = !edited;
-    ui.referenceHelp.textContent = state.latestUpdated
-      ? `Propuesta: último Updated del archivo (${fmtDateTime(state.latestUpdated)}). `
-        + 'Si exportaste más tarde, corrígela; no puede ser anterior a esa hora. '
-        + 'Define qué sesiones sin tabular están vencidas.'
-      : 'El archivo no trae fechas de actualización: escribe la hora en que exportaste.';
+
+    const floor = state.latestUpdated
+      ? ` No puede ser anterior al último Updated del archivo (${fmtDateTime(state.latestUpdated)}).` : '';
+    const proposalText = {
+      file_date: `Propuesta: fecha del archivo a las 9:00 a. m., la hora de los seguimientos (${fmtDateTime(proposal.time)}).`,
+      updated_after_follow_up: `Propuesta: último Updated del archivo (${fmtDateTime(proposal.time)}).`,
+      latest_update: `Propuesta: último Updated del archivo (${fmtDateTime(proposal.time)}).`,
+      none: 'El archivo no trae fechas: escribe la hora en que exportaste.',
+    }[proposal.source];
+    ui.referenceHelp.textContent = `${proposalText} Si exportaste a otra hora, corrígela.${floor} `
+      + 'Define qué sesiones sin tabular están vencidas.';
+
+    const notice = {
+      latest_update: 'El nombre del archivo no trae la fecha del export (AAAA-MM-DD): '
+        + 'se propone el último Updated en lugar de las 9:00 a. m. Revísala.',
+      updated_after_follow_up: 'El archivo tiene actualizaciones después de las 9:00 a. m. de su fecha: '
+        + 'se propone el último Updated, porque no se pudo exportar antes.',
+    }[proposal.source];
+    ui.referenceNotice.textContent = notice || '';
+    ui.referenceNotice.hidden = !notice;
   }
+
 
   function renderHero(result) {
     const { rate, compliant, denominator, baseline, belowBaseline } = result;

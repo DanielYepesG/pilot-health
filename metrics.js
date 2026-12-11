@@ -467,7 +467,115 @@
     return { alerts, evaluated, notEvaluated: ALERT_METRICS.filter((m) => !evaluated.includes(m)) };
   }
 
+  // ---------------------------------------------------------------------------
+  // Comparing Jira exports (HU5)
+  // ---------------------------------------------------------------------------
+
+  const FOLLOW_UP_HOUR = 9;     // follow-ups happen at 9:00 a. m. on the export date
+  const PERIOD_MIN_FOR_RATE = 15; // below this, the period shows counts only
+
+  /**
+   * Proposed reference time of an export: its file-name date at 9:00 a. m.
+   * Without a date in the name, the latest Updated (the app says so). The export cannot
+   * be earlier than its latest Updated, so a later Updated wins over 9:00.
+   * @returns {{time: Date|null, source: 'file_date'|'updated_after_follow_up'|'latest_update'|'none'}}
+   */
+  function defaultReferenceTime(exportDate, latestUpdated) {
+    const updated = latestUpdated instanceof Date ? latestUpdated : null;
+    if (exportDate instanceof Date) {
+      const followUp = new Date(exportDate.getFullYear(), exportDate.getMonth(), exportDate.getDate(), FOLLOW_UP_HOUR, 0);
+      if (updated && updated.getTime() > followUp.getTime()) return { time: updated, source: 'updated_after_follow_up' };
+      return { time: followUp, source: 'file_date' };
+    }
+    if (updated) return { time: updated, source: 'latest_update' };
+    return { time: null, source: 'none' };
+  }
+
+  /**
+   * Loaded exports, oldest first by their proposed reference time (defaultReferenceTime). Exports with the same file-name date (or, without date,
+   * the same file name) replace the earlier one in the list.
+   * @param {{fileName: string, exportDate: Date|null, referenceTime: Date|null}[]} exportsInLoadOrder
+   */
+  function orderExports(exportsInLoadOrder) {
+    const byId = new Map();
+    exportsInLoadOrder.forEach((e) => {
+      const id = e.exportDate ? `date:${e.exportDate.getTime()}` : `name:${e.fileName}`;
+      byId.delete(id); // keep the newest load
+      byId.set(id, e);
+    });
+    const when = (e) => (defaultReferenceTime(e.exportDate, e.referenceTime).time || new Date(0)).getTime();
+    return Array.from(byId.values()).sort((a, b) => when(a) - when(b));
+  }
+
+  /**
+   * 24 h tabulation for the sessions realized in (from, to], classified as in the current export.
+   * Secondary, context only: no percentage when n < 15, no alert.
+   */
+  function periodTabulation(sessions, reference, from, to) {
+    const byKey = new Map(sessions.map((s) => [s.key, s]));
+    const inPeriod = tabulation24h(sessions, reference).items.filter((it) => {
+      const realized = byKey.get(it.key).realizedAt;
+      return realized && realized.getTime() > from.getTime() && realized.getTime() <= to.getTime();
+    });
+    const keysOf = (category) => inPeriod.filter((it) => it.category === category).map((it) => it.key);
+    const keys = { compliant: keysOf(TAB.COMPLIANT), late: keysOf(TAB.LATE), overdue: keysOf(TAB.OVERDUE), pending: keysOf(TAB.PENDING) };
+    const total = keys.compliant.length + keys.late.length + keys.overdue.length;
+    return {
+      from, to, compliant: keys.compliant.length, total, keys,
+      minForRate: PERIOD_MIN_FOR_RATE,
+      rate: total >= PERIOD_MIN_FOR_RATE ? keys.compliant.length / total : null,
+    };
+  }
+
+  function snapshotSummary(snapshot) {
+    const tab = tabulation24h(snapshot.sessions, snapshot.reference);
+    const flow = flowEvents(snapshot.sessions);
+    const byCityStatus = sessionsByCityStatus(snapshot.sessions);
+    const validation = validationMedianHours(snapshot.sessions);
+    return {
+      tabulation: { value: tab.rate, detail: { compliant: tab.compliant, denominator: tab.denominator } },
+      late: { value: tab.late },
+      overdue: { value: tab.overdue },
+      pending: { value: tab.counts[TAB.PENDING] || 0 },
+      exceptions: { value: tab.exceptions.total },
+      returned: { value: flow.returned.total },
+      rescheduled: { value: flow.rescheduled.total },
+      cancelled: { value: flow.cancelled.total },
+      sessions: { value: byCityStatus.total },
+      unscheduled: { value: byCityStatus.unscheduled.total },
+      validation: { value: validation.median, detail: { count: validation.count } },
+    };
+  }
+
+  const COMPARED_METRICS = ['tabulation', 'late', 'overdue', 'pending', 'exceptions', 'returned',
+    'rescheduled', 'cancelled', 'sessions', 'unscheduled', 'validation'];
+
+  /**
+   * Cumulative metrics of two exports side by side, plus the secondary period row.
+   * @param {{sessions: object[], reference: Date}} previous older export
+   * @param {{sessions: object[], reference: Date}} current newer export
+   * @returns {{rows: {id, previous, current, delta, previousDetail?, currentDetail?}[], period: object}}
+   *   delta = current - previous (rate as a fraction), null when a side has no value
+   */
+  function compareSnapshots(previous, current) {
+    const before = snapshotSummary(previous);
+    const after = snapshotSummary(current);
+    const rows = COMPARED_METRICS.map((id) => {
+      const p = before[id].value;
+      const c = after[id].value;
+      const row = { id, previous: p, current: c, delta: p === null || c === null ? null : c - p };
+      if (before[id].detail) Object.assign(row, { previousDetail: before[id].detail, currentDetail: after[id].detail });
+      return row;
+    });
+    return { rows, period: periodTabulation(current.sessions, current.reference, previous.reference, current.reference) };
+  }
+
   const api = {
+    FOLLOW_UP_HOUR,
+    defaultReferenceTime,
+    orderExports,
+    periodTabulation,
+    compareSnapshots,
     buildAlerts,
     SUS_THRESHOLD,
     WHATSAPP_BASELINE,

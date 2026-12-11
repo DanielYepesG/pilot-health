@@ -381,6 +381,11 @@ tr:last-child td { border-bottom: none; }
 .alerts-ok { margin: 0; color: var(--muted); font-size: 14px; }
 .alerts-missing { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
 
+/* Comparison between exports */
+.comparison tr.period-row td { color: var(--muted); font-size: 13px; border-top: 2px solid var(--border); }
+.overlap-note { margin: 8px 0 0; }
+.reference .alert { margin-top: 10px; }
+
 /* Adoption by role */
 .adoption-block { margin-top: 20px; }
 .adoption #sus { margin-top: 0; }
