@@ -11,7 +11,7 @@ Todo en esta carpeta es inventado: personas, sedes, enlaces y respuestas. Sirve 
 
 ## Casos raros incluidos a propósito
 - Fechas en el formato de Jira: `10/Dec/26 8:30 AM`.
-- Una sesión con fecha sin hora.
+- Dos sesiones con fecha sin hora (IMP-107 e IMP-118).
 - La columna `Labels` aparece dos veces.
 - Dos tarjetas duplicadas (etiqueta `duplicada`, estado Cancelada).
 - Sesiones canceladas y reprogramadas, con su motivo.
