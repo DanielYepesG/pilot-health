@@ -56,7 +56,7 @@ Como líder, quiero comparar el seguimiento actual con el anterior y ver alertas
 
 ## Decisiones v1.1
 9 de diciembre de 2026 · Tomadas al revisar el plan de construcción.
-1. **Ciudad:** se deduce del campo Parent con una tabla de configuración editable al inicio de `parse.js` (ficticio: IMP-7 Chile; IMP-1 e IMP-5 Medellín; IMP-4 Bogotá). Las claves reales se ajustan el 14 de diciembre.
+1. **Ciudad:** se deduce del campo Parent con una tabla de configuración. `parse.js` trae solo las claves ficticias (IMP-7 Chile; IMP-1 e IMP-5 Medellín; IMP-4 Bogotá). Las claves reales van en `config.local.js`, que git ignora y que reemplaza la tabla ficticia; nunca se escriben en `parse.js`, porque el repositorio es público (actualizado el 13 de diciembre de 2026). Se ajustan el 14 de diciembre.
 2. **Motivos:** "Motivo del cambio" es una lista desplegable fija con el catálogo de los datos ficticios. Con ese catálogo se clasifica devolución, reprogramación y cancelación; lo que no esté en el catálogo se muestra como "sin clasificar".
 3. **Base de las 24 h:** Hora tabulación − Hora realizada (HU2 corregida).
 4. **Realizadas sin tabular:** si llevan más de 24 h a la fecha del export, cuentan como incumplidas; si llevan menos, quedan fuera del cálculo como "pendientes en plazo". Dejarlas fuera inflaría el porcentaje.
