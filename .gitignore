@@ -6,6 +6,18 @@ config.local*
 *.[cC][sS][vV]
 !/datos_ficticios/*.csv
 
+# Excel files, anywhere
+*.[xX][lL][sS]
+*.[xX][lL][sS][xX]
+
+# Images outside docs/ (a screenshot may show real data)
+*.[pP][nN][gG]
+*.[jJ][pP][gG]
+*.[jJ][pP][eE][gG]
+!/docs/**/*.png
+!/docs/**/*.jpg
+!/docs/**/*.jpeg
+
 # Local Claude Code settings
 .claude/settings.local.json
 
