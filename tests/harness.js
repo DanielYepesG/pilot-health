@@ -26,15 +26,17 @@
     },
   };
 
-  function runAll() {
-    const results = registered.map(({ name, fn }) => {
+  // Tests run one by one; a test may be async (return a promise).
+  async function runAll() {
+    const results = [];
+    for (const { name, fn } of registered) {
       try {
-        fn();
-        return { name, passed: true };
+        await fn();
+        results.push({ name, passed: true });
       } catch (err) {
-        return { name, passed: false, error: err.message };
+        results.push({ name, passed: false, error: err.message });
       }
-    });
+    }
     return results;
   }
 

@@ -11,6 +11,7 @@
     detectFileKind, parseSusRows, parseHoursRows, parseWhatsappRows,
     susByRole, hoursByRoleWeek, compareRoles, whatsappTrend, SUS_THRESHOLD, WHATSAPP_GOAL_MAX, buildAlerts,
     defaultReferenceTime, orderExports, compareSnapshots, chartDataTabulation, chartDataSus, wrapRoleLabel,
+    fetchSampleFiles,
   } = window;
 
   // The four kinds of file the app understands, in display order.
@@ -34,6 +35,7 @@
     reference: null,       // reference time of the current export, used by every calculation
     files: { sus: null, whatsapp: null, hours: null }, // complementary files: {fileName, parsed}
     loadNotes: [],         // notes about the last load (e.g. several Jira exports at once)
+    isSample: false,       // true while the fictional sample data is loaded
   };
 
   const $ = (id) => document.getElementById(id);
@@ -41,6 +43,8 @@
     upload: document.querySelector('.upload'),
     dropzone: $('dropzone'),
     chooseFile: $('choose-file'),
+    loadSample: $('load-sample'),
+    sampleNotice: $('sample-notice'),
     fileInput: $('file-input'),
     fileSummary: $('file-summary'),
     loadError: $('load-error'),
@@ -136,17 +140,44 @@
   function handleFiles(fileList) {
     const files = Array.from(fileList || []);
     if (files.length === 0) return;
-    Promise.all(files.map(readFileText)).then(loadTexts);
+    Promise.all(files.map(readFileText)).then((entries) => loadTexts(entries));
+  }
+
+  /** Loads the fictional files served next to the app. Only offered while nothing is loaded. */
+  function loadSampleData() {
+    ui.loadSample.disabled = true;
+    ui.sampleNotice.hidden = true;
+    fetchSampleFiles(window.fetch && window.fetch.bind(window)).then((entries) => {
+      if (!hasAnyFile()) loadTexts(entries, true); // the user may have loaded files meanwhile
+    }, () => {
+      ui.sampleNotice.textContent = window.location.protocol === 'file:'
+        ? 'Tu navegador no permite cargar los datos de ejemplo cuando la app se abre desde un archivo local. '
+          + 'Arrastra aquí los CSV de la carpeta datos_ficticios: el resultado es el mismo.'
+        : 'No se pudieron descargar los datos de ejemplo. Revisa la conexión e inténtalo de nuevo; '
+          + 'también puedes subir tus archivos.';
+      ui.sampleNotice.hidden = hasAnyFile();
+    }).finally(() => { ui.loadSample.disabled = false; });
+  }
+
+  /** Empties the app, so sample data never mixes with the user's own files. */
+  function clearFiles() {
+    state.data = null;
+    state.previous = null;
+    state.exports = [];
+    state.files = { sus: null, whatsapp: null, hours: null };
   }
 
   /**
    * Reads every file, recognizes its kind by its headers and keeps it in memory.
    * A new file replaces the previous one of the same kind; the others stay loaded.
+   * The first usable file of the user replaces the sample data completely.
    * @param {{name: string, text?: string, error?: string}[]} entries
+   * @param {boolean} [isSample]
    */
-  function loadTexts(entries) {
+  function loadTexts(entries, isSample = false) {
     const errors = [];
     const jiraExports = [];
+    const otherFiles = {};
 
     entries.forEach(({ name, text, error }) => {
       if (error) { errors.push(error); return; }
@@ -170,13 +201,21 @@
         const parsed = FILE_KINDS.find((k) => k.kind === kind).parse(rows);
         if (parsed.errors.length > 0) errors.push(`"${name}": ${parsed.errors.join(' ')}`);
         else if (parsed.records.length === 0) errors.push(`"${name}": no tiene filas que se puedan usar.`);
-        else state.files[kind] = { fileName: name, parsed };
+        else otherFiles[kind] = { fileName: name, parsed };
       } catch (err) {
         errors.push(`No se pudo procesar "${name}": ${err.message}`);
       }
     });
 
     state.loadNotes = [];
+    const replacesSample = state.isSample && !isSample;
+    if (jiraExports.length > 0 || Object.keys(otherFiles).length > 0) {
+      if (replacesSample) clearFiles();
+      state.isSample = isSample;
+    }
+    if (state.isSample) state.loadNotes.push('Datos de ejemplo: todo es ficticio. Al subir tus archivos, se quitan.');
+    else if (replacesSample) state.loadNotes.push('Se quitaron los datos de ejemplo: solo ves tus archivos.');
+    Object.assign(state.files, otherFiles);
     if (jiraExports.length > 0) {
       // Exports accumulate: the most recent is the current one, the one before it is compared.
       state.exports = orderExports(state.exports.concat(jiraExports));
@@ -265,7 +304,9 @@
     const loaded = hasAnyFile();
     ui.results.hidden = !loaded;
     ui.upload.classList.toggle('is-loaded', loaded);
-    ui.chooseFile.textContent = loaded ? 'Agregar o cambiar archivos' : 'Elegir archivos CSV';
+    ui.chooseFile.textContent = state.isSample ? 'Subir mis archivos' : loaded ? 'Agregar o cambiar archivos' : 'Elegir archivos CSV';
+    ui.loadSample.hidden = loaded;
+    if (loaded) ui.sampleNotice.hidden = true;
     renderFileSummary();
     if (!loaded) return;
 
@@ -1226,6 +1267,7 @@
   // ---------------------------------------------------------------------------
 
   ui.chooseFile.addEventListener('click', () => ui.fileInput.click());
+  ui.loadSample.addEventListener('click', loadSampleData);
   ui.fileInput.addEventListener('change', () => {
     handleFiles(ui.fileInput.files);
     ui.fileInput.value = ''; // allow loading the same file again

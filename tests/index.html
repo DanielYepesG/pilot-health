@@ -26,18 +26,20 @@
   <script src="alerts.test.js"></script>
   <script src="compare.test.js"></script>
   <script src="charts.test.js"></script>
+  <script src="sample.test.js"></script>
   <script>
-    const results = runAll();
-    const list = document.getElementById('resultados');
-    results.forEach((r) => {
-      const li = document.createElement('li');
-      li.className = r.passed ? 'ok' : 'falla';
-      li.textContent = `${r.passed ? 'OK' : 'FALLA'} – ${r.name}${r.passed ? '' : ': ' + r.error}`;
-      list.appendChild(li);
+    runAll().then((results) => {
+      const list = document.getElementById('resultados');
+      results.forEach((r) => {
+        const li = document.createElement('li');
+        li.className = r.passed ? 'ok' : 'falla';
+        li.textContent = `${r.passed ? 'OK' : 'FALLA'} – ${r.name}${r.passed ? '' : ': ' + r.error}`;
+        list.appendChild(li);
+      });
+      const failed = results.filter((r) => !r.passed).length;
+      document.getElementById('resumen').textContent =
+        `${results.length - failed} de ${results.length} pruebas pasaron.`;
     });
-    const failed = results.filter((r) => !r.passed).length;
-    document.getElementById('resumen').textContent =
-      `${results.length - failed} de ${results.length} pruebas pasaron.`;
   </script>
 </body>
 </html>

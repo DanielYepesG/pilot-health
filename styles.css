@@ -116,6 +116,7 @@ main.wrap { padding-bottom: 48px; }
 .dropzone.is-dragging { border-color: var(--accent); background: var(--accent-soft); }
 .dropzone-title { margin: 0 0 4px; font-size: 17px; }
 .dropzone-hint { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
+.upload-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; }
 .upload.is-loaded .dropzone { padding: 14px; }
 .upload.is-loaded .dropzone-title, .upload.is-loaded .dropzone-hint { display: none; }
 

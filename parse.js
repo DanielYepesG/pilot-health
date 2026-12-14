@@ -453,7 +453,38 @@
     return result;
   }
 
+  // ---------------------------------------------------------------------------
+  // Sample data: the fictional files served next to the app (GitHub Pages).
+  // ---------------------------------------------------------------------------
+
+  const SAMPLE_FOLDER = 'datos_ficticios/';
+  const SAMPLE_FILES = [
+    'jira_export_2026-12-14.csv',
+    'jira_export_2026-12-17.csv',
+    'jira_export_2026-12-21.csv',
+    'jira_export_2026-12-24.csv',
+    'sus_respuestas.csv',
+    'whatsapp_seguimiento.csv',
+    'horas_mantenimiento.csv',
+  ];
+
+  /**
+   * Reads the sample files. All or nothing: rejects if any of them cannot be read
+   * (browsers block fetch when index.html is opened from a local file).
+   * @param {(url: string) => Promise<{ok: boolean, status: number, text: () => Promise<string>}>} fetchFn
+   * @returns {Promise<{name: string, text: string}[]>}
+   */
+  async function fetchSampleFiles(fetchFn) {
+    return Promise.all(SAMPLE_FILES.map(async (name) => {
+      const response = await fetchFn(SAMPLE_FOLDER + name);
+      if (!response.ok) throw new Error(`${name}: ${response.status}`);
+      return { name, text: await response.text() };
+    }));
+  }
+
   const api = {
+    SAMPLE_FILES,
+    fetchSampleFiles,
     PARENT_TO_CITY,
     detectFileKind,
     parseDecimal,

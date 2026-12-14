@@ -29,11 +29,15 @@
         <h2 id="upload-title" class="dropzone-title">Sube los archivos del seguimiento</h2>
         <p class="dropzone-hint">El export de Jira y, si los tienes, la encuesta SUS, las horas de mantenimiento y el conteo de WhatsApp.
           Arrástralos aquí o elígelos; puedes subir varios a la vez.</p>
-        <button type="button" class="btn" id="choose-file">Elegir archivos CSV</button>
+        <div class="upload-actions">
+          <button type="button" class="btn" id="choose-file">Elegir archivos CSV</button>
+          <button type="button" class="btn btn-secondary" id="load-sample">Cargar datos de ejemplo</button>
+        </div>
         <input type="file" id="file-input" accept=".csv,text/csv" multiple class="visually-hidden" tabindex="-1">
       </div>
       <ul id="file-summary" class="file-summary" hidden></ul>
       <div id="load-error" class="alert alert-error" role="alert" hidden></div>
+      <div id="sample-notice" class="alert alert-warning" role="status" hidden></div>
     </section>
 
     <div id="results" hidden>
