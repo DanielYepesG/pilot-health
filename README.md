@@ -6,7 +6,7 @@ A browser-only dashboard that tells a team leader whether a tool rollout is actu
 
 ## The problem
 
-A field implementation team in 3 cities and 2 countries is running a two-week pilot to move from Excel and WhatsApp to Jira. Twice a week, the leader needs to know whether people are adopting it and whether work is flowing better. Answering that means cross-checking Jira exports, message counts, surveys and reported hours by hand, so it doesn't happen consistently.
+I'm working with a field implementation team in 3 cities and 2 countries that is running a two-week pilot to move from Excel and WhatsApp to Jira. Twice a week, the leader needs to know whether people are adopting it and whether work is flowing better. Answering that means cross-checking Jira exports, message counts, surveys and reported hours by hand, so it doesn't happen consistently.
 
 Pilot Health reads those files and shows the metrics, the alerts and the change since the last check-in.
 

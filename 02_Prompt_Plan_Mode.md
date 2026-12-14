@@ -29,7 +29,3 @@ No escribas código ni crees archivos hasta que apruebe el plan.
 - ¿Respeta el appetite y propone qué recortar?
 - ¿Agregó dependencias o funciones que no pedí? Si sí, pide que las quite.
 - ¿Sus preguntas son razonables? Respóndelas por escrito: quedan como registro de tus decisiones de producto.
-
-## Qué guardar para el portafolio
-- Una captura del plan inicial y del plan aprobado, con lo que cambiaste y por qué.
-- Ese contraste (lo que propuso la IA frente a lo que decidiste tú) es la mejor evidencia de tu proceso.
