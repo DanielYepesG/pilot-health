@@ -27,7 +27,7 @@ Pilot Health reads those files and shows the metrics, the alerts and the change 
 
 - **Brief and rules first.** I wrote the [product brief](01_Brief_Pilot_Health.md) and the working rules in [CLAUDE.md](CLAUDE.md) before any code.
 - **Plan mode.** Claude proposed a 10-step plan and asked 7 questions. My answers became dated decisions in the brief. I also overruled it: Claude suggested leaving overdue sessions out of the metric, and I decided they count as misses.
-- **Tests.** Calculations are pure functions, separate from the interface, with 85 tests. From step 6 on, tests came first and I asked to see them fail before the code was written.
+- **Tests.** Calculations are pure functions, separate from the interface, with 89 tests. From step 6 on, tests came first and I asked to see them fail before the code was written.
 - **Small commits.** One working change each, with the reasons in the message.
 - **Independent verification.** I cross-checked the key figures against an independent calculation in a separate script, not just the app's own tests: the 24-hour rate in all four exports, the median validation time, the SUS scores, WhatsApp messages, maintenance hours, the comparison between the last two exports, and the 7-of-10 period.
 

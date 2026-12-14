@@ -1,3 +1,11 @@
+# Real pilot data: never in this public repository
+datos_reales/
+config.local*
+
+# Any CSV outside datos_ficticios/ (upper or lower case)
+*.[cC][sS][vV]
+!/datos_ficticios/*.csv
+
 # Local Claude Code settings
 .claude/settings.local.json
 

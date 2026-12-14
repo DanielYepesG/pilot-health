@@ -11,7 +11,7 @@
     detectFileKind, parseSusRows, parseHoursRows, parseWhatsappRows,
     susByRole, hoursByRoleWeek, compareRoles, whatsappTrend, SUS_THRESHOLD, WHATSAPP_GOAL_MAX, buildAlerts,
     defaultReferenceTime, orderExports, compareSnapshots, chartDataTabulation, chartDataSus, wrapRoleLabel,
-    fetchSampleFiles,
+    fetchSampleFiles, resolveCityConfig, PARENT_TO_CITY,
   } = window;
 
   // The four kinds of file the app understands, in display order.
@@ -125,6 +125,40 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Local configuration: real Jira keys live in config.local.js, which git ignores.
+  // ---------------------------------------------------------------------------
+
+  // Only looked for on this computer; the published site never asks for it.
+  const IS_LOCAL = window.location.protocol === 'file:'
+    || ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+
+  let cityConfig = resolveCityConfig(undefined);
+
+  const cityConfigReady = new Promise((resolve) => {
+    if (!IS_LOCAL) { resolve(); return; }
+    const script = document.createElement('script');
+    script.src = 'config.local.js';
+    script.onload = () => {
+      // The file exists: if it defined nothing (e.g. a syntax error), null reports the problem.
+      const config = window.PILOT_HEALTH_CONFIG;
+      cityConfig = resolveCityConfig(config === undefined ? null : config);
+      resolve();
+    };
+    script.onerror = () => resolve(); // no local configuration: fictional keys
+    document.head.append(script);
+  });
+
+  function cityConfigNote() {
+    if (cityConfig.problem) {
+      return `config.local.js no se pudo usar: ${cityConfig.problem} Las ciudades salen de las claves ficticias.`;
+    }
+    if (cityConfig.source === 'local') {
+      return `Ciudades: config.local.js (${plural(Object.keys(cityConfig.parentToCity).length, 'clave', 'claves')}).`;
+    }
+    return 'Ciudades: claves ficticias del repositorio. Para datos reales, crea config.local.js a partir de config.example.js.';
+  }
+
+  // ---------------------------------------------------------------------------
   // Loading
   // ---------------------------------------------------------------------------
 
@@ -140,7 +174,8 @@
   function handleFiles(fileList) {
     const files = Array.from(fileList || []);
     if (files.length === 0) return;
-    Promise.all(files.map(readFileText)).then((entries) => loadTexts(entries));
+    Promise.all(files.map(readFileText))
+      .then((entries) => cityConfigReady.then(() => loadTexts(entries)));
   }
 
   /** Loads the fictional files served next to the app. Only offered while nothing is loaded. */
@@ -193,7 +228,7 @@
           return;
         }
         if (kind === 'jira') {
-          const data = normalizeJiraRows(rows, name);
+          const data = normalizeJiraRows(rows, name, isSample ? PARENT_TO_CITY : cityConfig.parentToCity);
           if (data.errors.length > 0) errors.push(`"${name}": ${data.errors.join(' ')}`);
           else jiraExports.push(data);
           return;
@@ -217,6 +252,7 @@
     else if (replacesSample) state.loadNotes.push('Se quitaron los datos de ejemplo: solo ves tus archivos.');
     Object.assign(state.files, otherFiles);
     if (jiraExports.length > 0) {
+      if (IS_LOCAL && !isSample) state.loadNotes.push(cityConfigNote());
       // Exports accumulate: the most recent is the current one, the one before it is compared.
       state.exports = orderExports(state.exports.concat(jiraExports));
       state.previous = state.exports.length > 1 ? state.exports[state.exports.length - 2] : null;

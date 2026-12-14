@@ -5,7 +5,8 @@
   'use strict';
 
   // ---------------------------------------------------------------------------
-  // Configuration: edit here when the real Jira keys are known.
+  // Configuration: fictional keys only. NEVER write real Jira keys here (public repository):
+  // copy config.example.js as config.local.js, which git ignores, and edit that copy.
   // ---------------------------------------------------------------------------
 
   // Parent issue (implementation front) -> city. The export has no city column.
@@ -15,6 +16,27 @@
     'IMP-5': 'Medellín',
     'IMP-4': 'Bogotá',
   };
+
+  /**
+   * Chooses the Parent -> city table. A valid local configuration replaces the fictional table
+   * completely: mixing them could give a real key the city of a fictional one.
+   * @param {{parentToCity: Object<string, string>}|undefined} config undefined = there is no config.local.js
+   * @returns {{parentToCity: Object<string, string>, source: 'default'|'local', problem: string|null}}
+   */
+  function resolveCityConfig(config) {
+    const fallback = (problem) => ({ parentToCity: PARENT_TO_CITY, source: 'default', problem });
+    if (config === undefined) return fallback(null);
+    const table = config && config.parentToCity;
+    if (!table || typeof table !== 'object' || Array.isArray(table) || Object.keys(table).length === 0) {
+      return fallback('no define la tabla parentToCity.');
+    }
+    const parentToCity = {};
+    for (const [key, city] of Object.entries(table)) {
+      if (typeof city !== 'string' || city.trim() === '' || key.trim() === '') return fallback(`la clave "${key}" no tiene una ciudad válida.`);
+      parentToCity[key.trim()] = city.trim();
+    }
+    return { parentToCity, source: 'local', problem: null };
+  }
 
   const ISSUE_TYPE_SESSION = 'Sesión';
   const ISSUE_TYPE_REPORT = 'Informe';
@@ -192,7 +214,7 @@
    *   sessions: object[], reports: object[], issues: object[], notices: string[], errors: string[]
    * }}
    */
-  function normalizeJiraRows(rows, fileName) {
+  function normalizeJiraRows(rows, fileName, parentToCity = PARENT_TO_CITY) {
     const result = {
       fileName: fileName || '',
       exportDate: exportDateFromFileName(fileName),
@@ -282,7 +304,7 @@
         if (!REPORT_STATUSES.includes(status)) addIssue(`Estado de informe desconocido: "${status}".`);
         result.reports.push({
           key, summary: cell('summary'), status, assignee: cell('assignee'), parent,
-          city: PARENT_TO_CITY[parent] || NO_CITY, created: created.value, updated: updated.value, labels,
+          city: parentToCity[parent] || NO_CITY, created: created.value, updated: updated.value, labels,
         });
         continue;
       }
@@ -292,7 +314,7 @@
       }
 
       if (!SESSION_STATUSES.includes(status)) addIssue(`Estado de sesión desconocido: "${status}".`);
-      const city = PARENT_TO_CITY[parent];
+      const city = parentToCity[parent];
       if (!city) addIssue(`Parent "${parent}" sin ciudad configurada.`);
       if (labels.includes(LABEL_DUPLICATE)) addIssue('Tarjeta duplicada (etiqueta duplicada): fuera de las métricas.');
 
@@ -486,6 +508,7 @@
     SAMPLE_FILES,
     fetchSampleFiles,
     PARENT_TO_CITY,
+    resolveCityConfig,
     detectFileKind,
     parseDecimal,
     parseSusRows,
